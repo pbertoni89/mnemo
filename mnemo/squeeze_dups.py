@@ -16,7 +16,7 @@ from collections import defaultdict
 from mnemo import (
     LOGS_DIR, DATE_SUFFIX, logger,
     format_elapsed, is_within, du_bytes, human_size, md5_file, ask_yes_no, ask_number,
-    check_destination_outside_sources, prepare_destination, remind_unmount,
+    check_destination_outside_sources, prepare_destination, remind_unmount, resolve_destination,
 )
 
 
@@ -375,7 +375,7 @@ def squeeze_dups(dest_raw, sources, dry_run, mode_name=None):
     Both modes write under dest/<basename of source>, so they share the same checks and confirmation.
     """
     start_time = time.time()
-    dest = os.path.abspath(dest_raw)
+    dest = resolve_destination(dest_raw)
 
     # Sources land at dest/<basename>, so two sources with the same basename would merge
     basenames = defaultdict(list)

@@ -1,10 +1,22 @@
 #!/bin/bash
 
 driverPy="$(dirname "${BASH_SOURCE[0]}")"/mnemo/driver.py
+dirRepo="$(dirname "${driverPy}")/.."
 
-function mnemo_quick() {
+function mnemo_quick_personal() {
   clear
-  ${driverPy} --whitelist ./whitelist.txt --blacklist ./blacklist.txt --backup
+  ${driverPy} --whitelist "${dirRepo}/whitelist_personal.txt" --blacklist "${dirRepo}/blacklist_personal.txt" \
+    --destination /run/media/pbertoni/storage/pb-backup/ --backup "${@}"
+}
+
+
+# Usage: mnemo_quick_work [--dry-run] [other driver.py flags]
+# Backs up all of /home (minus blacklist_work.txt) to the work SSD (git repos skipped).
+# Works from any cwd: the lists are taken from the repo dir.
+function mnemo_quick_work() {
+  clear
+  ${driverPy} --whitelist "${dirRepo}/whitelist_work.txt" --blacklist "${dirRepo}/blacklist_work.txt" \
+    --destination /media/bug/BG-BKP/ --backup "${@}"
 }
 
 
@@ -18,6 +30,19 @@ function mnemo_squeeze_dups() {
 # Writes FILE.txt next to every .m4a/.aac/.amr FILE under the given dirs.
 function mnemo_stt() {
   ${driverPy} --stt --source "${@}"
+}
+
+
+# Usage: mnemo_crowded N DIR [DIR...]
+# Lists the N dirs with the most files under each given dir.
+function mnemo_crowded() {
+  if [[ $# -lt 2 || ! "${1}" =~ ^[0-9]+$ ]]; then
+    echo "Usage: mnemo_crowded N DIR [DIR...]" >&2
+    return 1
+  fi
+  local n="${1}"
+  shift
+  ${driverPy} --crowded "${n}" --source "${@}"
 }
 
 

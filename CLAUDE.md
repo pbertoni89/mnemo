@@ -4,7 +4,7 @@ This file guides Claude Code (claude.ai/code) when working in this repository.
 
 ## What this is
 
-`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` and `ncdu` (optional). The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, and `tests/other_modes.sh` (`--backup`, `--heavy`, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
+`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional). The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy`, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
 
 The code is the `mnemo/` package, one module per mode, plus a small command line:
 
@@ -13,7 +13,7 @@ The code is the `mnemo/` package, one module per mode, plus a small command line
 | `mnemo/driver.py` | The executable: argparse, source/whitelist resolution, and dispatch to the modes (`main()`). |
 | `mnemo/backup.py` | `--backup`: `backup()`. |
 | `mnemo/heavy.py` | `--heavy`: `find_heavy()`. |
-| `mnemo/crowded.py` | `--crowded`: `find_crowded()`. |
+| `mnemo/crowded.py` | `--crowded`: `find_crowded()`, a single `os.scandir` walk (`count_files_per_dir()`) that counts the regular files directly in each dir, like `find -maxdepth 1 -type f` (symlinks neither counted nor followed). On a terminal it shows a `N dirs scanned...` line on stderr, refreshed every second and kept out of the log. |
 | `mnemo/squeeze_dups.py` | `--squeeze-dups`: duplicate scan, group prompting, mode 1 (move to `mnemo-trash`) and mode 2 (rsync copy). |
 | `mnemo/sed_names.py` | `--sed-names`: plan, preview and apply the bulk renames. |
 | `mnemo/stt.py` | `--stt`: the venv re-exec, Whisper model loading and the transcription pool. |
@@ -36,7 +36,7 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ## Running
 
 ```bash
-# Typical invocation (what driver.sh's mnemo_quick does; run it from the repo root,
+# Typical invocation (what driver.sh's mnemo_quick_personal does; run it from the repo root,
 # because the list paths are relative to the current directory)
 ./mnemo/driver.py --whitelist ./whitelist.txt --blacklist ./blacklist.txt --backup
 
@@ -65,9 +65,10 @@ The modes `--backup`, `--heavy`, `--crowded`, `--squeeze-dups`, `--stt` and `--s
 
 - `whitelist.txt`: source directories, one per line, with `#` comments. Gitignored because it's machine-specific.
 - `blacklist.txt`: rsync exclude patterns, passed as `--exclude-from`. Gitignored.
+- `whitelist_work.txt` / `blacklist_work.txt`: the same for `driver.sh`'s `mnemo_quick_work` (all of `/home` to `/mnt/pbertoni/myssd`). Gitignored.
 - `logs/`: per-run files named with a shared `DATE_SUFFIX` (`%Y%m%d-%H%M%S`). Gitignored.
   - All modes: `mnemo_log_*`, the logger tee.
-  - `--backup`: `mnemo_selected_*` (the file list) and `mnemo_backup_stdout_*` / `mnemo_backup_stderr_*` (rsync output).
+  - `--backup`: `mnemo_selected_*` (the file list) and `mnemo_backup_rsync_*` (rsync's `--log-file`: one line per transferred file; `mnemo_backup_stdout_*`, rsync's `-v` output, with `--no-progress-bar`) / `mnemo_backup_stderr_*` (rsync errors).
   - `--sed-names`: `mnemo_sed_names_*.csv` (`old_path,new_path`, one row per rename done, flushed as it goes).
   - `--squeeze-dups`: `mnemo_squeeze_dups_*.csv` (`was_dup,md5sum,path` for every entry sent to rsync, appended per source) and `mnemo_squeeze_dups_stderr_*`. Mode 1 writes `mnemo_squeeze_dups_moved_*.csv` instead (`moved_path,trash_path,kept_path,md5sum`, one row per file actually moved).
 - `.cache/cache.json`: `{"git_repos": {<abs source path>: [<repo dirs>]}}`. Gitignored.
@@ -77,7 +78,9 @@ The modes `--backup`, `--heavy`, `--crowded`, `--squeeze-dups`, `--stt` and `--s
 
 ## Destination handling (shared)
 
-Before that, `check_destination_outside_sources()` halts if the destination equals or lies inside any source (both modes). Paths are compared with `realpath` via `is_within()`, so symlinks and `..` can't bypass it. `squeeze_dups()` additionally halts if a source and its `DEST/<basename>` overlap in either direction, e.g. when the destination is the source's parent. These checks run before anything is created.
+Both modes first turn `--destination` into a clean absolute path with `resolve_destination()`: trailing and doubled slashes don't matter. It halts if the path exists and isn't a directory (a symlink to one is fine), is a broken symlink, or if its nearest existing ancestor isn't a directory (so it couldn't be created). This runs before any prompt.
+
+Then `check_destination_outside_sources()` halts if the destination equals or lies inside any source (both modes). Paths are compared with `realpath` via `is_within()`, so symlinks and `..` can't bypass it. `squeeze_dups()` additionally halts if a source and its `DEST/<basename>` overlap in either direction, e.g. when the destination is the source's parent. These checks run before anything is created.
 
 `prepare_destination()` creates the destination if needed (it only logs in dry-run mode) and **refuses if its mountpoint is `/`**: the destination must be an external mount. The default is `/run/media/pbertoni/storage/pb-backup/`. `--backup` mirrors absolute source paths under the destination (`DEST/home/…`). `--squeeze-dups` instead puts each source at `DEST/<basename of source>/…` (`squeeze_target()`).
 
@@ -90,9 +93,9 @@ The steps run in this order, and each one matters:
 1. Run `prepare_destination()`.
 2. Unless `--also-repos` is given, find every git working tree under each source (`find -name .git -prune`) and add its parent dir to the excludes. Results are cached per source in `.cache/cache.json`. The cache is **never invalidated automatically**: `--no-cache` bypasses it for one run without rewriting it, so to pick up new repos you delete `cache.json`.
 3. Build the file list with an rsync `--dry-run --out-format=%n` pass, so the list honours exactly the same excludes.
-4. Check space with `du -scb` against the destination's free space. If it doesn't fit: `--permissive` proceeds silently; otherwise the user is prompted, and on "no" can open `ncdu` on the heaviest source.
+4. Check space with `du -scb` against the destination's free space. `du` doesn't read rsync syntax, so `du_exclude_patterns()` converts the excludes and blacklist: it skips comments/blank lines and `+ ` rules, drops a leading `- `, and strips the trailing `/` (which `du` would never match, counting the dir). If it doesn't fit: `--permissive` proceeds silently; otherwise the user is prompted, and on "no" can open `ncdu` on the heaviest source.
 5. If `--delete` is set (and this is not a dry run), ask for confirmation.
-6. Run `rsync -aRv` with stdout and stderr sent to the log files, and `tail -f` the stdout log live. Exit codes 0, 23 and 24 count as success (23 and 24 log a warning); 11 means the disk is full; anything else is fatal.
+6. Run `rsync -aR --info=progress2 --no-inc-recursive --log-file=…`. The terminal shows rsync's single progress line (bytes, %, speed, ETA, `xfr#`/`to-chk` counts), which also moves inside big files; `--no-inc-recursive` scans everything first so the totals are exact. File names go only to the `--log-file`, stderr to its log file. `--no-progress-bar` (rejected without `--backup`) restores the former output instead: `rsync -aRv` with stdout sent to `mnemo_backup_stdout_*`, followed live by a `tail -f` process. Exit codes 0, 23 and 24 count as success (23 and 24 log a warning); 11 means the disk is full; anything else is fatal.
 
 ## How `squeeze_dups()` works
 
@@ -149,5 +152,5 @@ Pins: `av<19` because PyAV 19 removed the `metadata_errors` argument that faster
 - Output goes through the module `logger`, which writes to both stdout and `logs/mnemo_log_*`. Use `print` only for raw listings (such as `--verbose` file lists) and prompt feedback.
 - Fatal conditions use `logger.error(...)` followed by `sys.exit(1)`.
 - **Every prompt goes through `ask()` / `ask_yes_no()` / `ask_number()` in `__init__.py`; never call `input()` directly.** They re-ask on any unrecognised answer, so a typo is never taken as a choice. `ask_yes_no` accepts y/yes/n/no, with Enter meaning no. `ask_number` validates with `isdecimal()`, because `isdigit()` accepts characters like `²` that `int()` rejects. All of them return None on Ctrl-C/EOF, which callers treat as no or abort.
-- External commands are passed as argument lists to `subprocess.run`. The exceptions are `find_heavy` and `find_crowded`, which use `shell=True` pipelines and quote the path with `list2cmdline`.
+- External commands are passed as argument lists to `subprocess.run`. The exception is `find_heavy`, which uses a `shell=True` pipeline and quotes the path with `list2cmdline`.
 - This tool writes to the user's backup drive. Never run it for real (without `--dry-run`), and especially never with `--delete`, unless the user asks. For testing, use throwaway directories as both source and `--destination`, on a mount other than `/` (for example `/tmp` when it's a tmpfs).

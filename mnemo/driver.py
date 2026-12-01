@@ -58,6 +58,9 @@ def main(args=None):
                         help="Skip sufficient space checks and prompt for continuation")
     parser.add_argument("--delete", action="store_true", help="Enable rsync deletion mode")
     parser.add_argument("--also-repos", action="store_true", help="Do not automatically exclude git repositories")
+    parser.add_argument("--no-progress-bar", action="store_true",
+                        help="With --backup: instead of rsync's single progress line, print every transferred "
+                             "file name (rsync -v, followed with tail -f)")
     parser.add_argument("--no-cache", action="store_true",
                         help="Disable caching of scanned results (like git repositories)")
     parser.add_argument("-v", "--verbose", action="store_true",
@@ -67,6 +70,8 @@ def main(args=None):
     parsed_args = parser.parse_args(args)
     if parsed_args.squeeze_mode and not parsed_args.squeeze_dups:
         parser.error("--squeeze-mode requires --squeeze-dups")
+    if parsed_args.no_progress_bar and not parsed_args.backup:
+        parser.error("--no-progress-bar requires --backup")
     if parsed_args.sed_names:
         problem = check_sed_names_args(parsed_args.sed_from, parsed_args.sed_to)
         if problem:
@@ -141,7 +146,8 @@ def main(args=None):
             permissive=parsed_args.permissive,
             delete_mode=parsed_args.delete,
             also_repos=parsed_args.also_repos,
-            no_cache=parsed_args.no_cache
+            no_cache=parsed_args.no_cache,
+            progress_bar=not parsed_args.no_progress_bar,
         )
 
 

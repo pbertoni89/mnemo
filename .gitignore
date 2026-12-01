@@ -1,5 +1,6 @@
-blacklist.txt
-whitelist.txt
+# May contain sensitive data
+blacklist_*.txt
+whitelist_*.txt
 
 logs/
 .cache/

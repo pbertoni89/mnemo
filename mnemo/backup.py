@@ -9,15 +9,29 @@ import time
 from mnemo import (
     CACHE_DIR, LOGS_DIR, DATE_SUFFIX, logger,
     format_elapsed, get_directory_size, ask_yes_no,
-    check_destination_outside_sources, prepare_destination, remind_unmount,
+    check_destination_outside_sources, prepare_destination, remind_unmount, resolve_destination,
 )
 
 
+# Two-row column titles for rsync's --info=progress2 line, which rsync prints as
+# "%15s %3d%% %7.2f%s %4d:%02d:%02d (xfr#%d, to-chk=%d/%d)", e.g.
+# " 13,136,049,775   7%  153.37MB/s    0:16:41 (xfr#11, to-chk=133704/138578)". The first four titles are
+# right-aligned over those fixed-width columns; the last two are left-aligned where "xfr#" starts and where
+# "to-chk=" starts once xfr# has 6 digits (earlier it sits a few columns left of its title). A byte count past
+# 999 GB pushes the whole line right.
+PROGRESS2_HEADER = "\n".join(
+    f"{copied:>15} {done:>4} {speed:>11} {eta:>10}  {xfr:<11} {chk}".rstrip()
+    for copied, done, speed, eta, xfr, chk in (
+        ("bytes", "% of", "transfer", "estimated", "files", "files to check/"),
+        ("copied", "size", "speed", "time left", "transferred", "total files"),
+    ))
+
+
 def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permissive=False, delete_mode=False,
-           also_repos=False, no_cache=False):
+           also_repos=False, no_cache=False, progress_bar=True):
     """Main backup logic handling Rsync, size checks, mountpoints, and file listing."""
     start_time = time.time()
-    dest = os.path.abspath(dest_raw)
+    dest = resolve_destination(dest_raw)
 
     cache_file = os.path.join(CACHE_DIR, "cache.json")
 
@@ -120,7 +134,7 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
     free_bytes = shutil.disk_usage(mountpoint).free
 
     logger.info(f"Required space: {required_bytes / (1024**3):.2f} GB ({len(files_list)} total files under sync)")
-    logger.info(f"Available space: {free_bytes / (1024**3):.2f} GB")
+    logger.info(f"Available space: {free_bytes / (1024**3):.2f} GB (on {dest})")
 
     if required_bytes > free_bytes:
         if permissive:
@@ -132,8 +146,9 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
                 logger.info("Prompt aborted by user.")
                 sys.exit(1)
             if not proceed:
-                if ask_yes_no("Do you want to run 'ncdu' on the heaviest source entry to investigate? [y/N]: "):
-                    if shutil.which("ncdu"):
+                tool = "ncdu"
+                if ask_yes_no(f"Do you want to run '{tool}' on the heaviest source entry to investigate? [y/N]: "):
+                    if shutil.which(tool):
                         logger.info("Determining the heaviest source entry...")
                         source_sizes = []
                         for src in sources:
@@ -143,10 +158,10 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
                         source_sizes.sort(key=lambda x: x[0], reverse=True)
                         heaviest_source = source_sizes[0][1]
 
-                        logger.info(f"Launching ncdu on: {heaviest_source}")
-                        subprocess.run(["ncdu", heaviest_source])
+                        logger.info(f"Launching '{tool}' on: {heaviest_source}")
+                        subprocess.run([tool, heaviest_source])
                     else:
-                        logger.error("The 'ncdu' utility is not installed or not found in PATH.")
+                        logger.error(f"The '{tool}' utility is not installed or not found in PATH.")
                 logger.info("Halting backup process.")
                 sys.exit(1)
 
@@ -158,8 +173,17 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
             logger.info("Aborted by user.")
             sys.exit(1)
 
-    # Build final rsync command
-    rsync_cmd = ["rsync", "-aRv"]
+    stderr_log_path = os.path.join(LOGS_DIR, f"mnemo_backup_stderr_{DATE_SUFFIX}.log")
+    if progress_bar:
+        # The terminal gets a single, constantly updated progress line (bytes, %, speed, ETA, files left) that also
+        # moves while a big file is copied; the name of every transferred file goes to the --log-file instead.
+        # --no-inc-recursive makes rsync scan everything first, so the totals are exact.
+        files_log_path = os.path.join(LOGS_DIR, f"mnemo_backup_rsync_{DATE_SUFFIX}.log")
+        rsync_cmd = ["rsync", "-aR", "--info=progress2", "--no-inc-recursive", f"--log-file={files_log_path}"]
+    else:
+        # --no-progress-bar: rsync -v prints every file name to stdout, which goes to a log file shown by tail -f
+        files_log_path = os.path.join(LOGS_DIR, f"mnemo_backup_stdout_{DATE_SUFFIX}.log")
+        rsync_cmd = ["rsync", "-aRv"]
     if dry_run:
         rsync_cmd.append("--dry-run")
     if delete_mode:
@@ -182,27 +206,26 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
 
     # Run backup
     logger.info("Starting backup...")
-
-    stdout_log_path = os.path.join(LOGS_DIR, f"mnemo_backup_stdout_{DATE_SUFFIX}.log")
-    stderr_log_path = os.path.join(LOGS_DIR, f"mnemo_backup_stderr_{DATE_SUFFIX}.log")
-
     tail_proc = None
     try:
-        with open(stdout_log_path, 'w') as out_f, open(stderr_log_path, 'w') as err_f:
-            logger.info(f"Rsync stdout redirected to: {out_f.name}")
-            logger.info(f"Rsync stderr redirected to: {err_f.name}")
-            logger.info(f"To monitor progress in another terminal, run: watch ls -lh {LOGS_DIR}/mnemo_backup_*")
-
-            logger.info("Starting live tail of rsync stdout...")
-            # Spawn tail in the background to output to the current terminal
-            tail_proc = subprocess.Popen(["tail", "-f", out_f.name])
-
-            backup_result = subprocess.run(rsync_cmd, stdout=out_f, stderr=err_f)
-
-            if tail_proc:
-                tail_proc.terminate()
-                tail_proc.wait()
-                tail_proc = None
+        with open(stderr_log_path, 'w') as err_f:
+            logger.info(f"Transferred files are logged to: {files_log_path}")
+            logger.info(f"Rsync errors are logged to: {err_f.name}")
+            if progress_bar:
+                logger.info(f"To watch the file names in another terminal, run: tail -f {files_log_path}")
+                logger.info("Rsync first scans all the sources: the progress line appears once that is done.")
+                print(PROGRESS2_HEADER, flush=True)  # before rsync writes to the same stdout
+                backup_result = subprocess.run(rsync_cmd, stderr=err_f)
+                print()  # the progress line ends with a carriage return, not a newline
+            else:
+                with open(files_log_path, 'w') as out_f:
+                    logger.info("Starting live tail of rsync stdout...")
+                    # Spawn tail in the background to output to the current terminal
+                    tail_proc = subprocess.Popen(["tail", "-f", out_f.name])
+                    backup_result = subprocess.run(rsync_cmd, stdout=out_f, stderr=err_f)
+                    tail_proc.terminate()
+                    tail_proc.wait()
+                    tail_proc = None
 
             # 11 = Error in file I/O (e.g. ENOSPC / Disk Full)
             if backup_result.returncode == 11:

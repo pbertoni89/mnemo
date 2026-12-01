@@ -161,17 +161,28 @@ def is_within(path, parent):
     return os.path.commonpath([path, parent]) == parent
 
 
+def du_exclude_patterns(exclude_list=None, blacklist_path=None):
+    """Turn rsync exclude patterns (--exclude values and a --exclude-from file) into du --exclude patterns.
+
+    The file is read the way rsync reads it: blank lines and lines starting with '#' or ';' are skipped, and a
+    leading '- ' is dropped. '+ ' include rules have no du equivalent and are skipped. A trailing '/' (rsync's
+    "directories only") is stripped, since du matches paths without it and would otherwise count that directory.
+    """
+    patterns = list(exclude_list or [])
+    if blacklist_path:
+        with open(blacklist_path, 'r') as f:
+            for line in f:
+                line = line.rstrip('\n')
+                if not line.strip() or line[0] in '#;' or line.startswith('+ '):
+                    continue
+                patterns.append(line[2:] if line.startswith('- ') else line)
+    return [p.rstrip('/') or p for p in patterns]
+
+
 def get_directory_size(sources, exclude_list=None, blacklist_path=None):
     """Precompute total required size for the given sources using du, respecting exclusions."""
     cmd = ["du", "-scb"]
-
-    if exclude_list:
-        for exc in exclude_list:
-            cmd.append(f"--exclude={exc}")
-
-    if blacklist_path:
-        cmd.append(f"--exclude-from={blacklist_path}")
-
+    cmd.extend(f"--exclude={pattern}" for pattern in du_exclude_patterns(exclude_list, blacklist_path))
     cmd.extend(sources)
     result = subprocess.run(cmd, capture_output=True, text=True)
 
@@ -235,6 +246,33 @@ def md5_file(path, chunk_size=1024 * 1024):
         logger.warning(f"Cannot hash {path}: {e}")
         return None
     return h.hexdigest()
+
+
+def resolve_destination(dest_raw):
+    """Return --destination as a clean absolute path, halting unless it is (or can become) a directory.
+
+    A trailing '/' makes no difference, and nor do doubled slashes. An existing destination must be a directory
+    (a symlink to one is fine). A missing one is created later by prepare_destination(), so its nearest existing
+    ancestor must be a directory.
+    """
+    dest = os.path.normpath(os.path.abspath(dest_raw))
+    if dest.startswith('//'):  # POSIX lets normpath keep exactly two leading slashes
+        dest = '/' + dest.lstrip('/')
+    if os.path.exists(dest):
+        if not os.path.isdir(dest):
+            logger.error(f"Destination {dest} exists but is not a directory. Halting.")
+            sys.exit(1)
+        return dest
+    if os.path.islink(dest):
+        logger.error(f"Destination {dest} is a broken symlink. Halting.")
+        sys.exit(1)
+    ancestor = os.path.dirname(dest)
+    while not os.path.lexists(ancestor):
+        ancestor = os.path.dirname(ancestor)
+    if not os.path.isdir(ancestor):
+        logger.error(f"Destination {dest} can't be created: {ancestor} is not a directory. Halting.")
+        sys.exit(1)
+    return dest
 
 
 def check_destination_outside_sources(dest, sources):

@@ -11,7 +11,7 @@ A small backup helper for Linux. It copies the directories you care about onto a
 
 - Python 3 (standard library only)
 - For `--stt` only: [uv](https://docs.astral.sh/uv/), which builds a separate environment with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (see below). An NVIDIA GPU is used if present.
-- `rsync`, plus `du`, `find` and `tail` (coreutils/findutils)
+- `rsync` 3.1 or later (for `--info=progress2`), plus `du`, `find` and `tail` (coreutils/findutils; `tail` only for `--no-progress-bar`)
 - `ncdu` (optional), used to investigate when the destination is too small
 
 ## Setup
@@ -31,7 +31,7 @@ Create two plain-text files in the repo root. Both are gitignored, because they'
 /home/me/opt
 ```
 
-**`blacklist.txt`** lists what to skip, using `rsync` exclude patterns, one per line.
+**`blacklist.txt`** lists what to skip, using `rsync` exclude patterns, one per line. A leading `/` anchors a pattern at the full path (`/home/me/.cache/`), and a trailing `/` makes it match directories only; either way the space estimate leaves the match out too.
 
 ```text
 # DIRECTORIES
@@ -63,7 +63,7 @@ Pick exactly one mode.
 |---|---|
 | `--backup` | Copies the sources to the destination. |
 | `--heavy [N]` | Lists the N largest files in each source (default 10). |
-| `--crowded [N]` | Lists the N directories with the most files in each source (default 10). |
+| `--crowded [N]` | Lists the N directories with the most files directly inside them, in each source (default 10). Symlinks are not counted or followed. |
 | `--squeeze-dups` | Keeps only one copy of each set of identical files, chosen by you. It either moves the other copies out of the sources into the destination, or copies a squeezed version of each source to the destination. |
 | `--stt` | Transcribes every `.m4a`, `.aac` and `.amr` file in the sources to a `.txt` file next to it. Ignores `--destination`. |
 | `--sed-names` | Renames every file and folder in the sources whose name contains `--from`, replacing that text with `--to`. Ignores `--destination`. |
@@ -72,7 +72,7 @@ Pick exactly one mode.
 |---|---|
 | `--source DIR [DIR ...]` | Directories to work on. |
 | `--whitelist FILE` | Reads the directories to work on from a file (it can be combined with `--source`). |
-| `--destination DIR` | Where to copy to. Must be on a separate mount, such as a USB drive. Default: `/run/media/pbertoni/storage/pb-backup/`. |
+| `--destination DIR` | Where to copy to. Must be on a separate mount, such as a USB drive. A trailing `/` makes no difference. It must be a directory: if it doesn't exist yet it is created, but an existing file there (or above it) is refused. Default: `/run/media/pbertoni/storage/pb-backup/`. |
 | `--from OLD`, `--to NEW` | `--sed-names` only: the text to replace in names, and its replacement. |
 | `--squeeze-mode discard\|merge` | `--squeeze-dups` only: mode 1 (`discard`) or mode 2 (`merge`), so it isn't asked. |
 | `--blacklist FILE` | `rsync` exclude patterns (`--backup` only). |
@@ -82,6 +82,7 @@ Pick exactly one mode.
 | `--permissive` | Skips the free-space check and doesn't ask. |
 | `--also-repos` | Also backs up git repositories, which are skipped by default. |
 | `--no-cache` | Rescans for git repositories instead of using the cache. |
+| `--no-progress-bar` | `--backup` only: instead of rsync's single progress line (bytes, %, speed, time left), print the name of every transferred file as it goes. |
 | `-v`, `--verbose` | Prints the list of selected files instead of saving it to `logs/`. |
 
 Whenever mnemo asks a question, an answer it doesn't recognise is rejected and the question is asked again, so a typo is never taken as a choice. In `[y/N]` questions, pressing Enter means no. Ctrl-C or Ctrl-D at a question aborts the run.
@@ -353,7 +354,9 @@ Every run writes into `logs/` in the repo, with a timestamp in each file name:
 |---|---|
 | `mnemo_log_*.log` | Everything printed on screen. |
 | `mnemo_selected_*.txt` | The files `--backup` selected. |
-| `mnemo_backup_stdout_*.log`, `mnemo_backup_stderr_*.log` | rsync's output during `--backup`. |
+| `mnemo_backup_rsync_*.log` | Every file `--backup` transferred (rsync's `--log-file`). Follow it with `tail -f` during a run. |
+| `mnemo_backup_stdout_*.log` | With `--no-progress-bar`, rsync's `-v` output instead: every transferred file. |
+| `mnemo_backup_stderr_*.log` | rsync's errors during `--backup`. |
 | `mnemo_squeeze_dups_*.csv` | Every file `--squeeze-dups` copied or found up to date, as `was_dup,md5sum,path` (see below). |
 | `mnemo_squeeze_dups_stderr_*.log` | rsync's errors during `--squeeze-dups`. |
 | `mnemo_sed_names_*.csv` | Every rename `--sed-names` did, as `old_path,new_path`. |
