@@ -368,6 +368,43 @@ To follow a long backup from another terminal:
 watch ls -lh ~/opt/mnemo/logs/mnemo_backup_*
 ```
 
+## Compacting VirtualBoxVDIs:
+Read this [guide](https://gemini.google.com/app/6d2a37f6d31d8fff?pli=1).
+
+### Zero out free space inside the guest OS
+With the VM running:
+
+#### Linux
+```
+sudo dd if=/dev/zero of=/zerofile bs=1M
+sudo fstrim -av  # if SSD/discard is enabled
+sudo rm -f /zerofile
+```
+#### Windows
+```
+.\cipher.exe /wC:\
+```
+Or better:
+```
+$stream = [System.IO.File]::Create("C:\zerofile.tmp")
+$buf = New-Object byte[] (1MB) # initialized to 0x00 by default in .NET
+try {
+    while ($true) { $stream.Write($buf, 0, $buf.Length) }
+} catch [System.IO.IOException] {
+    # Expected when disk hits 0 bytes free
+} finally {
+    $stream.Close()
+    Remove-Item "C:\zerofile.tmp" -Force
+}
+```
+Then shut down the VM completely.
+
+### On the host
+
+```
+VBoxManage modifymedium disk /path/to/disk.vdi --compact
+```
+
 ## Troubleshooting
 
 - **"Destination mountpoint is '/'"**: the drive isn't mounted, so the destination would end up on your system disk. Mount the drive and try again.

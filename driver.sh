@@ -132,3 +132,87 @@ function mnemo_old_stuff_ignore_yet_keep_me() {
 
   set +x
 }
+
+
+# Usage: _mnemo_compression_report SOURCE ARCHIVE
+# Prints "Source: X GB, Dest: Y GB, Compression Ratio: Z %", where Z is the archive size as a percentage of the
+# source (lower is better). GB are 1024^3 bytes, as in mnemo's own space report. A missing source prints n/a.
+function _mnemo_compression_report() {
+  local src_bytes dst_bytes
+  src_bytes="$(stat -c %s "${1}" 2>/dev/null)"
+  dst_bytes="$(stat -c %s "${2}" 2>/dev/null)" || return 1
+  awk -v s="${src_bytes}" -v d="${dst_bytes}" 'BEGIN {
+    gb = 1024 ^ 3
+    if (s == "") { printf "    Source: n/a, Dest: %.2f GB, Compression Ratio: n/a\n", d / gb; exit }
+    if (s == 0) { printf "    Source: 0.00 GB, Dest: %.2f GB, Compression Ratio: n/a\n", d / gb; exit }
+    printf "    Source: %.2f GB, Dest: %.2f GB, Compression Ratio: %.1f %%\n", s / gb, d / gb, 100 * d / s
+  }'
+}
+
+
+# Usage: mnemo_compress_vdis
+# Packs each VM disk below into DST/NAME.tar.zst. zstd -T0 compresses each file on all cores, so the files go
+# one at a time: running them side by side would only split the same cores and the same USB disk.
+# Shut the VMs down first: a disk that is in use gives an inconsistent image.
+# Each archive is written as NAME.tar.zst.part and renamed when complete, and existing archives are skipped,
+# so after an interruption just run it again. Shows a progress bar with pv when it's installed
+# (apt install pv / dnf install pv); otherwise zstd prints how much it has read.
+# Unpack with: tar -C / --zstd -xf NAME.tar.zst   (or: zstd -dc NAME.tar.zst | tar -C / -xf -)
+function mnemo_compress_vdis() {
+  local dst=/media/bug/BG-BKP/home/r4p/virtualbox-vms/20261201-vdi-tarballs
+  # One "NAME PATH" pair per line, packed into DST/NAME.tar.zst; comment out a line to leave that disk out
+  local -a pairs=(
+    buster      "/home/r4p/virtualbox-vms/HD_Buster64_Base.vdi"
+    stretch     "/home/r4p/virtualbox-vms/HD_Stretch64_Base.vdi"
+    bookworm    "/home/bug/VirtualBox VMs/bookworm64-xenomai/r4p-image-vbox-disk001.vdi"
+    win-jolly   "/home/r4p/virtualbox-vms/win11_optix.vdi"
+    win-ansaldo "/home/r4p/orders/ansaldo/250405_ansaldo_automated-line-stack-aem/archives/win11_tia20_up4.vdi"
+  )
+  if (( ${#pairs[@]} % 2 )); then
+    echo "mnemo_compress_vdis: every disk needs a NAME and a PATH, check the pairs list" >&2
+    return 1
+  fi
+
+  if ! command -v zstd >/dev/null 2>&1; then
+    echo "mnemo_compress_vdis: zstd not found (apt install zstd / dnf install zstd)" >&2
+    return 1
+  fi
+  echo "Remember to read 'Compacting VirtualBoxVDIs' section inside README.md!"
+  mkdir -p "${dst}" || return 1
+
+  local i n tag name vdi out failed=0
+  n=$(( ${#pairs[@]} / 2 ))
+  for (( i = 0; i < n; i++ )); do
+    name="${pairs[2 * i]}"
+    vdi="${pairs[2 * i + 1]}"
+    out="${dst}/${name}.tar.zst"
+    tag="[$((i + 1))/${n}]"
+    if [[ -e "${out}" ]]; then
+      echo "${tag} ${out} already exists, skipped"
+      _mnemo_compression_report "${vdi}" "${out}"
+      continue
+    fi
+    if [[ ! -f "${vdi}" ]]; then
+      echo "${tag} ${vdi} not found, skipped" >&2
+      failed=$((failed + 1))
+      continue
+    fi
+    echo "${tag} ${vdi} -> ${out}"
+    # -C / with a relative path: the archive holds home/..., as tar would store it anyway, without the warning
+    if (
+      set -o pipefail
+      if command -v pv >/dev/null 2>&1; then
+        tar -C / -cf - "${vdi#/}" | pv -s "$(stat -c %s "${vdi}")" | zstd -T0 -q -f -o "${out}.part"
+      else
+        tar -C / -cf - "${vdi#/}" | zstd -T0 -f -o "${out}.part"
+      fi
+    ); then
+      mv "${out}.part" "${out}" && _mnemo_compression_report "${vdi}" "${out}"
+    else
+      echo "mnemo_compress_vdis: failed on ${vdi}" >&2
+      rm -f "${out}.part"
+      failed=$((failed + 1))
+    fi
+  done
+  [[ ${failed} -eq 0 ]]
+}

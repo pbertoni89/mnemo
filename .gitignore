@@ -7,3 +7,5 @@ logs/
 __pycache__/
 .venv/
 .idea/
+
+nohup.out
