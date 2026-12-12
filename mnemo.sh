@@ -3,6 +3,11 @@
 driverPy="$(dirname "${BASH_SOURCE[0]}")"/mnemo/driver.py
 dirRepo="$(dirname "${driverPy}")/.."
 
+# Executed rather than sourced: act as driver.py itself, e.g. ./mnemo.sh --heavy 20 --source ~/Downloads
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  exec "${driverPy}" "$@"
+fi
+
 function mnemo_quick_personal() {
   clear
   ${driverPy} --whitelist "${dirRepo}/whitelist_personal.txt" --blacklist "${dirRepo}/blacklist_personal.txt" \
@@ -216,3 +221,9 @@ function mnemo_compress_vdis() {
   done
   [[ ${failed} -eq 0 ]]
 }
+
+
+# Only in interactive shells: anything printed while ~/.bashrc is sourced by scp/rsync over ssh breaks them
+if [[ $- == *i* ]]; then
+  echo "Sourced mnemo.sh. Type mnemo_ and press Tab to discover its functions."
+fi

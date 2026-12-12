@@ -59,7 +59,7 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 
 The modes `--backup`, `--heavy`, `--crowded`, `--squeeze-dups`, `--stt` and `--sed-names` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
 
-`mnemo.sh` is meant to be `source`d, not executed. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
+`mnemo.sh` is meant to be `source`d: it defines the `mnemo_*` functions, and prints a hint about them only in interactive shells (output from `~/.bashrc` breaks scp/rsync over ssh). Executed instead, it `exec`s `driver.py` with its arguments before defining anything, so `./mnemo.sh --heavy 20 …` is the same as `./mnemo/driver.py --heavy 20 …`. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
 
 ## Layout and local state
 

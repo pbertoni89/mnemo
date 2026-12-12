@@ -51,6 +51,8 @@ Optionally, load the shell shortcuts:
 source ~/opt/mnemo/mnemo.sh   # add this to ~/.bashrc to always have them
 ```
 
+Then type `mnemo_` and press Tab to see them. Run instead of sourced, `mnemo.sh` passes its arguments to `mnemo/driver.py`, so `~/opt/mnemo/mnemo.sh --heavy 20 --source ~/Downloads` works from anywhere.
+
 ## Usage
 
 ```text
