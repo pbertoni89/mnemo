@@ -51,12 +51,12 @@ Optionally, load the shell shortcuts:
 source ~/opt/mnemo/mnemo.sh   # add this to ~/.bashrc to always have them
 ```
 
-Then type `mnemo_` and press Tab to see them. Run instead of sourced, `mnemo.sh` passes its arguments to `mnemo/driver.py`, so `~/opt/mnemo/mnemo.sh --heavy 20 --source ~/Downloads` works from anywhere.
+Then type `mnemo_` and press Tab to see them. Run instead of sourced, `mnemo.sh` passes its arguments to `mnemo/driver.py`, so `~/opt/mnemo/mnemo.sh --heavy-number 20 --source ~/Downloads` works from anywhere.
 
 ## Usage
 
 ```text
-driver.py (--backup | --heavy [N] | --crowded [N] | --squeeze-dups | --stt | --sed-names) [options]
+driver.py (--backup | --heavy-number [N] | --heavy-size SIZE | --crowded [N] | --squeeze-dups | --stt | --sed-names) [options]
 ```
 
 Pick exactly one mode.
@@ -64,7 +64,8 @@ Pick exactly one mode.
 | Mode | What it does |
 |---|---|
 | `--backup` | Copies the sources to the destination. |
-| `--heavy [N]` | Lists the N largest files in each source (default 10). |
+| `--heavy-number [N]` | Lists the N largest files in each source (default 10). |
+| `--heavy-size SIZE` | Lists every file in each source bigger than SIZE, largest first. SIZE is a number with an optional unit: `5` (bytes), `1B`, `2KB`, `3MB`, `1.5GB`, `1TB`. Units are powers of 1024, so `KB` and `KiB` mean the same; case doesn't matter. |
 | `--crowded [N]` | Lists the N directories with the most files directly inside them, in each source (default 10). Symlinks are not counted or followed. |
 | `--squeeze-dups` | Keeps only one copy of each set of identical files, chosen by you. It either moves the other copies out of the sources into the destination, or copies a squeezed version of each source to the destination. |
 | `--stt` | Transcribes every `.m4a`, `.aac` and `.amr` file in the sources to a `.txt` file next to it. Ignores `--destination`. |
@@ -80,7 +81,7 @@ Pick exactly one mode.
 | `--blacklist FILE` | `rsync` exclude patterns (`--backup` only). |
 | `--exclude PAT [PAT ...]` | Extra exclude patterns on the command line (`--backup` only). |
 | `--dry-run` | Shows what would happen without copying anything. |
-| `--delete` | Also deletes files from the destination that no longer exist in the sources. You are asked to confirm. |
+| `--delete` | Also deletes files from the destination that no longer exist in the sources. They are listed first, and you are asked to confirm. |
 | `--permissive` | Skips the free-space check and doesn't ask. |
 | `--also-repos` | Also backs up git repositories, which are skipped by default. |
 | `--no-cache` | Rescans for git repositories instead of using the cache. |
@@ -123,18 +124,27 @@ While it copies, rsync's output scrolls past. When it finishes, mnemo reminds yo
 
 ### Make the backup an exact mirror
 
-This also removes files you have deleted locally:
+This also removes from the destination the files you have deleted locally. Before copying anything, mnemo lists what would go and asks:
 
-```bash
+```text
 ./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --delete
-# DELETE MODE ENABLED. Files at the destination not present in the sources will be permanently removed.
-# Are you sure you want to proceed with deletion? [y/N]:
+  /run/media/me/BIGDISK/backup/home/me/Documents/old-cv.pdf
+  /run/media/me/BIGDISK/backup/home/me/Pictures/2019/
+  ...
+DELETE MODE: 312 entries at the destination are not in the sources and would be permanently removed: 309 files and 3 directories. Full list: logs/mnemo_backup_deleting_<timestamp>.txt
+Permanently delete these 312 entries from /run/media/me/BIGDISK/backup? [y/N]:
 ```
+
+- Only the first 100 entries are shown on screen; the log file has them all.
+- If nothing would be deleted, mnemo says so and doesn't ask.
+- With `--dry-run` you get the same list without the question, and nothing is deleted.
+- Files left out by the blacklist or by `--exclude` are never deleted from the destination.
 
 ### Find out why the backup is too big
 
 ```bash
-./mnemo/driver.py --whitelist whitelist_personal.txt --heavy 20     # the 20 largest files
+./mnemo/driver.py --whitelist whitelist_personal.txt --heavy-number 20     # the 20 largest files
+./mnemo/driver.py --whitelist whitelist_personal.txt --heavy-size 1GB      # every file over 1 GB
 ./mnemo/driver.py --whitelist whitelist_personal.txt --crowded 20   # the 20 most crowded folders
 ```
 
@@ -359,6 +369,7 @@ Every run writes into `logs/` in the repo, with a timestamp in each file name:
 | `mnemo_backup_rsync_*.log` | Every file `--backup` transferred (rsync's `--log-file`). Follow it with `tail -f` during a run. |
 | `mnemo_backup_stdout_*.log` | With `--no-progress-bar`, rsync's `-v` output instead: every transferred file. |
 | `mnemo_backup_stderr_*.log` | rsync's errors during `--backup`. |
+| `mnemo_backup_deleting_*.txt` | What `--backup --delete` deleted (or would delete, with `--dry-run`) from the destination. |
 | `mnemo_squeeze_dups_*.csv` | Every file `--squeeze-dups` copied or found up to date, as `was_dup,md5sum,path` (see below). |
 | `mnemo_squeeze_dups_stderr_*.log` | rsync's errors during `--squeeze-dups`. |
 | `mnemo_sed_names_*.csv` | Every rename `--sed-names` did, as `old_path,new_path`. |

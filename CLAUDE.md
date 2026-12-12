@@ -4,7 +4,7 @@ This file guides Claude Code (claude.ai/code) when working in this repository.
 
 ## What this is
 
-`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional). The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy`, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
+`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional). The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
 
 The code is the `mnemo/` package, one module per mode, plus a small command line:
 
@@ -12,7 +12,7 @@ The code is the `mnemo/` package, one module per mode, plus a small command line
 |---|---|
 | `mnemo/driver.py` | The executable: argparse, source/whitelist resolution, and dispatch to the modes (`main()`). |
 | `mnemo/backup.py` | `--backup`: `backup()`. |
-| `mnemo/heavy.py` | `--heavy`: `find_heavy()`. |
+| `mnemo/heavy.py` | `--heavy-number`: `find_heavy()` (`du` disk usage, via a shell pipeline). `--heavy-size`: `find_bigger_than()`, an `os.walk` listing regular files whose apparent size (`st_size`) is strictly bigger than the threshold, largest first; symlinks are neither followed nor listed. |
 | `mnemo/crowded.py` | `--crowded`: `find_crowded()`, a single `os.scandir` walk (`count_files_per_dir()`) that counts the regular files directly in each dir, like `find -maxdepth 1 -type f` (symlinks neither counted nor followed). On a terminal it shows a `N dirs scanned...` line on stderr, refreshed every second and kept out of the log. |
 | `mnemo/squeeze_dups.py` | `--squeeze-dups`: duplicate scan, group prompting, mode 1 (move to `mnemo-trash`) and mode 2 (rsync copy). |
 | `mnemo/sed_names.py` | `--sed-names`: plan, preview and apply the bulk renames. |
@@ -23,7 +23,7 @@ The code is the `mnemo/` package, one module per mode, plus a small command line
 - the repo paths (`DATA_DIR`, `LOGS_DIR`, `CACHE_DIR`, `DATE_SUFFIX`) and the tee `logger`;
 - the prompt helpers (`ask`, `ask_yes_no`, `ask_number`);
 - the destination helpers used by more than one mode (`check_destination_outside_sources`, `prepare_destination`, `remind_unmount`);
-- generic helpers (`get_env`, `parse_bool`, `format_elapsed`, `get_mountpoint`, `is_within`, `get_directory_size`, `du_bytes`, `human_size`, `md5_file`).
+- generic helpers (`get_env`, `parse_bool`, `format_elapsed`, `get_mountpoint`, `is_within`, `get_directory_size`, `du_bytes`, `human_size`, `md5_file`) and `parse_size()`, which reads `--heavy-size` values: a number (decimals allowed) with an optional unit B/K/KB/KiB/M/…/T, case-insensitive, always powers of 1024, no unit meaning bytes. `driver.py` wraps it as the argparse type `size_arg()`.
 
 Mode modules import from the package with absolute imports (`from mnemo import …`). `driver.py` runs as a script, so Python puts `mnemo/` first on `sys.path`. `driver.py` replaces that entry with the repo root, which makes `import mnemo` work and stops `mnemo/*.py` from shadowing other top-level modules.
 
@@ -44,7 +44,8 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup --dry-run
 
 # Analysis modes
-./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy 20     # heaviest files per source
+./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-number 20     # heaviest files per source
+./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-size 1GB      # files over 1 GiB per source
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --crowded 20   # dirs with the most files per source
 
 # Copy keeping one copy of each set of duplicates (mnemo.sh: mnemo_squeeze_dups DIR [DIR...])
@@ -57,9 +58,9 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ./mnemo/driver.py --stt --source DIR [DIR...] [--dry-run]
 ```
 
-The modes `--backup`, `--heavy`, `--crowded`, `--squeeze-dups`, `--stt` and `--sed-names` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
+The modes `--backup`, `--heavy-number`, `--heavy-size`, `--crowded`, `--squeeze-dups`, `--stt` and `--sed-names` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
 
-`mnemo.sh` is meant to be `source`d: it defines the `mnemo_*` functions, and prints a hint about them only in interactive shells (output from `~/.bashrc` breaks scp/rsync over ssh). Executed instead, it `exec`s `driver.py` with its arguments before defining anything, so `./mnemo.sh --heavy 20 …` is the same as `./mnemo/driver.py --heavy 20 …`. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
+`mnemo.sh` is meant to be `source`d: it defines the `mnemo_*` functions, and prints a hint about them only in interactive shells (output from `~/.bashrc` breaks scp/rsync over ssh). Executed instead, it `exec`s `driver.py` with its arguments before defining anything, so `./mnemo.sh --heavy-number 20 …` is the same as `./mnemo/driver.py --heavy-number 20 …`. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
 
 ## Layout and local state
 
@@ -68,7 +69,7 @@ The modes `--backup`, `--heavy`, `--crowded`, `--squeeze-dups`, `--stt` and `--s
 - `whitelist_work.txt` / `blacklist_work.txt`: the same for `mnemo.sh`'s `mnemo_quick_work` (all of `/home` to `/media/bug/BG-BKP/`). Gitignored.
 - `logs/`: per-run files named with a shared `DATE_SUFFIX` (`%Y%m%d-%H%M%S`). Gitignored.
   - All modes: `mnemo_log_*`, the logger tee.
-  - `--backup`: `mnemo_selected_*` (the file list) and `mnemo_backup_rsync_*` (rsync's `--log-file`: one line per transferred file; `mnemo_backup_stdout_*`, rsync's `-v` output, with `--no-progress-bar`) / `mnemo_backup_stderr_*` (rsync errors).
+  - `--backup`: `mnemo_selected_*` (the file list) and `mnemo_backup_rsync_*` (rsync's `--log-file`: one line per transferred file; `mnemo_backup_stdout_*`, rsync's `-v` output, with `--no-progress-bar`) / `mnemo_backup_stderr_*` (rsync errors). With `--delete`, also `mnemo_backup_deleting_*` (the destination paths to delete).
   - `--sed-names`: `mnemo_sed_names_*.csv` (`old_path,new_path`, one row per rename done, flushed as it goes).
   - `--squeeze-dups`: `mnemo_squeeze_dups_*.csv` (`was_dup,md5sum,path` for every entry sent to rsync, appended per source) and `mnemo_squeeze_dups_stderr_*`. Mode 1 writes `mnemo_squeeze_dups_moved_*.csv` instead (`moved_path,trash_path,kept_path,md5sum`, one row per file actually moved).
 - `.cache/cache.json`: `{"git_repos": {<abs source path>: [<repo dirs>]}}`. Gitignored.
@@ -92,9 +93,9 @@ The steps run in this order, and each one matters:
 
 1. Run `prepare_destination()`.
 2. Unless `--also-repos` is given, find every git working tree under each source (`find -name .git -prune`) and add its parent dir to the excludes. Results are cached per source in `.cache/cache.json`. The cache is **never invalidated automatically**: `--no-cache` bypasses it for one run without rewriting it, so to pick up new repos you delete `cache.json`.
-3. Build the file list with an rsync `--dry-run --out-format=%n` pass, so the list honours exactly the same excludes.
+3. Build the file list with an rsync `--dry-run --out-format='%i %n'` pass, so the list honours exactly the same excludes. `%i` is always 11 characters plus a space; with `--delete`, lines whose itemize starts with `*deleting` are the entries to delete (relative to DEST, dirs ending in `/`) and are kept out of the file list.
 4. Check space with `du -scb` against the destination's free space. `du` doesn't read rsync syntax, so `du_exclude_patterns()` converts the excludes and blacklist: it skips comments/blank lines and `+ ` rules, drops a leading `- `, and strips the trailing `/` (which `du` would never match, counting the dir). If it doesn't fit: `--permissive` proceeds silently; otherwise the user is prompted, and on "no" can open `ncdu` on the heaviest source.
-5. If `--delete` is set (and this is not a dry run), ask for confirmation.
+5. If `--delete` is set, `confirm_deletions()` writes those entries to `mnemo_backup_deleting_*`, prints the first `DELETE_LIST_SHOWN` (100), logs the totals (files and dirs), and asks `Permanently delete these N entries…? [y/N]`; anything but yes exits 1. With nothing to delete it only logs that; in dry-run it shows the list without asking.
 6. Run `rsync -aR --info=progress2 --no-inc-recursive --log-file=…`. The terminal shows rsync's single progress line (bytes, %, speed, ETA, `xfr#`/`to-chk` counts), which also moves inside big files; `--no-inc-recursive` scans everything first so the totals are exact. File names go only to the `--log-file`, stderr to its log file. `--no-progress-bar` (rejected without `--backup`) restores the former output instead: `rsync -aRv` with stdout sent to `mnemo_backup_stdout_*`, followed live by a `tail -f` process. Exit codes 0, 23 and 24 count as success (23 and 24 log a warning); 11 means the disk is full; anything else is fatal.
 
 ## How `squeeze_dups()` works

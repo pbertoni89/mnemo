@@ -27,6 +27,37 @@ PROGRESS2_HEADER = "\n".join(
     ))
 
 
+DELETE_LIST_SHOWN = 100  # beyond this, --delete shows only the first entries; the log file has them all
+
+
+def confirm_deletions(deleting, dest, dry_run):
+    """Show what --delete would remove from `dest` and ask for confirmation (exit 1 unless yes).
+
+    `deleting` holds the names rsync's listing pass reported as "*deleting", relative to `dest`
+    (directories end with '/'). With nothing to delete there is nothing to ask. A dry run only shows the list.
+    """
+    if not deleting:
+        logger.info("Delete mode: nothing at the destination would be deleted.")
+        return
+    list_path = os.path.join(LOGS_DIR, f"mnemo_backup_deleting_{DATE_SUFFIX}.txt")
+    paths = [os.path.join(dest, name) for name in deleting]
+    with open(list_path, 'w') as f:
+        f.write("\n".join(paths) + "\n")
+    for path in paths[:DELETE_LIST_SHOWN]:
+        print(f"  {path}")
+    if len(paths) > DELETE_LIST_SHOWN:
+        print(f"  ... and {len(paths) - DELETE_LIST_SHOWN} more")
+    n_dirs = sum(1 for name in deleting if name.endswith("/"))
+    logger.warning(f"DELETE MODE: {len(paths)} entries at the destination are not in the sources and would be "
+                   f"permanently removed: {len(paths) - n_dirs} files and {n_dirs} directories. "
+                   f"Full list: {list_path}")
+    if dry_run:
+        return
+    if not ask_yes_no(f"Permanently delete these {len(paths)} entries from {dest}? [y/N]: "):
+        logger.info("Aborted by user.")
+        sys.exit(1)
+
+
 def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permissive=False, delete_mode=False,
            also_repos=False, no_cache=False, progress_bar=True):
     """Main backup logic handling Rsync, size checks, mountpoints, and file listing."""
@@ -98,9 +129,10 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
         if git_excludes:
             exclude.extend(git_excludes)
 
-    # List selected files (using rsync dry-run to perfectly respect exclusions)
+    # List selected files (using rsync dry-run to perfectly respect exclusions). %i tells deletions
+    # ("*deleting", with --delete) from transfers; it is always 11 characters, followed by a space.
     logger.info("Listing selected files...")
-    list_cmd = ["rsync", "-aR", "--dry-run", "--out-format=%n"]
+    list_cmd = ["rsync", "-aR", "--dry-run", "--out-format=%i %n"]
     if delete_mode:
         list_cmd.append("--delete")
     for exc in exclude:
@@ -117,7 +149,12 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
             if line:
                 logger.warning(f"File listing skipped some items: {line}")
 
-    files_list = [f for f in list_result.stdout.split('\n') if f.strip()]
+    files_list, deleting = [], []
+    for line in list_result.stdout.split('\n'):
+        if not line.strip():
+            continue
+        item, name = line[:11], line[12:]
+        (deleting if item.startswith("*deleting") else files_list).append(name)
 
     if verbose:
         for f in files_list:
@@ -165,13 +202,8 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
                 logger.info("Halting backup process.")
                 sys.exit(1)
 
-    # Deletion Mode Safety Prompt
-    if delete_mode and not dry_run:
-        logger.warning("DELETE MODE ENABLED. "
-                       "Files at the destination not present in the sources will be permanently removed.")
-        if not ask_yes_no("Are you sure you want to proceed with deletion? [y/N]: "):
-            logger.info("Aborted by user.")
-            sys.exit(1)
+    if delete_mode:
+        confirm_deletions(deleting, dest, dry_run)
 
     stderr_log_path = os.path.join(LOGS_DIR, f"mnemo_backup_stderr_{DATE_SUFFIX}.log")
     if progress_bar:

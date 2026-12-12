@@ -216,6 +216,22 @@ def du_bytes(path):
         return None
 
 
+SIZE_UNITS = {"": 0, "b": 0, "k": 1, "m": 2, "g": 3, "t": 4}
+SIZE_PATTERN = re.compile(r"\s*(\d+(?:\.\d+)?)\s*([kmgt]?)(i?b)?\s*", re.IGNORECASE)
+
+
+def parse_size(text):
+    """Parse a size such as '5', '1B', '2KB', '3MiB', '1.5G' or '4 gb' into bytes.
+
+    Units are powers of 1024 whatever the spelling (KB, KiB and K are all 1024 bytes), case doesn't
+    matter, and no unit means bytes. Raises ValueError on anything else.
+    """
+    match = SIZE_PATTERN.fullmatch(text)
+    if not match or (match[3] and match[3].lower() == "ib" and not match[2]):  # a bare "iB" is no unit
+        raise ValueError(f"invalid size {text!r}: use a number with an optional unit B, KB, MB, GB or TB")
+    return int(float(match[1]) * 1024 ** SIZE_UNITS[match[2].lower()])
+
+
 def human_size(n):
     """Format a byte count like du -h does (powers of 1024, rounded up, one decimal below 10)."""
     if n is None:

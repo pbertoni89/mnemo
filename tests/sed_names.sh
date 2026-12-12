@@ -59,7 +59,7 @@ expect_exit 2 --sed-names --source ${dirTest} --from 'PB/Sogno' --to sogno </dev
 expect_exit 2 --sed-names --source ${dirTest} --from 'PB_Sogno' --to 'so*' </dev/null
 expect_exit 2 --sed-names --source ${dirTest} --from PB_Sogno --to '' </dev/null
 expect_exit 2 --sed-names --source ${dirTest} --from same --to same </dev/null
-expect_exit 2 --heavy --source ${dirTest} --from PB_Sogno --to sogno </dev/null
+expect_exit 2 --heavy-number --source ${dirTest} --from PB_Sogno --to sogno </dev/null
 expect_exit 1 --sed-names --source ${dirTest} ${dirTest}/other --from PB_Sogno --to sogno </dev/null
 
 # Dry run and a "no" answer leave everything as it was

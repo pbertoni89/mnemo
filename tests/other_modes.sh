@@ -1,5 +1,5 @@
 #!/bin/bash
-# Simple checks for the modes without their own test: --backup, --heavy, --crowded, --stt (dry run only,
+# Simple checks for the modes without their own test: --backup, --heavy-number, --heavy-size, --crowded, --stt (dry run only,
 # as a real run needs the venv and a model), plus source handling. Works in /tmp. Exits non-zero on failure.
 
 dirTest=/tmp/mnemo-other-test
@@ -46,17 +46,30 @@ printf '# comments and blank lines are ignored\n\n%s\n' ${src} > ${dirTest}/whit
 echo "*.log" > ${dirTest}/blacklist.txt
 
 echo "=== sources ==="
-expect_exit 1 --heavy --source ${dirTest}/nope
-expect_exit 1 --heavy
-expect_exit 1 --heavy --whitelist ${dirTest}/nope.txt
-expect_exit 2 --heavy --crowded --source ${src}
+expect_exit 1 --heavy-number --source ${dirTest}/nope
+expect_exit 1 --heavy-number
+expect_exit 1 --heavy-number --whitelist ${dirTest}/nope.txt
+expect_exit 2 --heavy-number --crowded --source ${src}
 
-echo "=== --heavy / --crowded ==="
-expect_exit 0 --heavy 1 --whitelist ${dirTest}/whitelist.txt
-check "--heavy lists big.bin" grep -q "big.bin" <<< "${out}"
-check "--heavy 1 lists nothing else" test "$(grep -c "${src}/" <<< "${out}")" -eq 1
+echo "=== --heavy-number / --crowded ==="
+expect_exit 0 --heavy-number 1 --whitelist ${dirTest}/whitelist.txt
+check "--heavy-number lists big.bin" grep -q "big.bin" <<< "${out}"
+check "--heavy-number 1 lists nothing else" test "$(grep -c "${src}/" <<< "${out}")" -eq 1
 expect_exit 0 --crowded 1 --source ${src}
 check "--crowded finds many/" grep -q "^5 ${src}/many$" <<< "${out}"
+
+echo "=== --heavy-size ==="
+expect_exit 0 --heavy-size 500KB --source ${src}
+check "--heavy-size 500KB lists big.bin only" grep -q "^1 files," <<< "$(grep -o "[0-9]* files,.*" <<< "${out}")"
+check "--heavy-size 500KB lists big.bin" grep -q "${src}/big.bin$" <<< "${out}"
+expect_exit 0 --heavy-size 999999 --source ${src}
+check "--heavy-size in plain bytes" grep -q "${src}/big.bin$" <<< "${out}"
+expect_exit 0 --heavy-size 1000000 --source ${src}
+check "--heavy-size is strictly bigger" grep -q "0 files," <<< "${out}"
+expect_exit 0 --heavy-size 1MiB --source ${src}
+check "--heavy-size 1MiB (1048576 bytes) lists nothing" grep -q "0 files," <<< "${out}"
+expect_exit 2 --heavy-size 3XB --source ${src}
+expect_exit 2 --heavy --source ${src}
 
 echo "=== --stt --dry-run ==="
 expect_exit 0 --stt --dry-run --source ${src}
@@ -103,7 +116,7 @@ stdoutLog="$(sed -n 's/.*Transferred files are logged to: //p' <<< "${out}")"
 check "--no-progress-bar logs file names to the stdout log" grep -q "many/f6$" "${stdoutLog}"
 check "--no-progress-bar shows no progress line" test "$(grep -c "to-chk" <<< "${out}")" -eq 0
 check "--no-progress-bar copies" test -f ${copy}/many/f6
-expect_exit 2 --heavy --no-progress-bar --source ${src}
+expect_exit 2 --heavy-number --no-progress-bar --source ${src}
 
 # du doesn't match a dir pattern with rsync's trailing '/', so the size check must strip it
 mkdir -p ${src}/heavy && head -c 30000000 /dev/zero > ${src}/heavy/blob
@@ -118,10 +131,20 @@ expect_exit 0 --backup --no-cache --also-repos --source ${src} --destination ${d
 check "--also-repos copies the repo" test -f ${copy}/repo/code.py
 
 rm ${src}/small.txt
+rm -r ${src}/audio
+expect_exit 0 --backup --no-cache --delete --dry-run --source ${src} --destination ${dest} </dev/null
+check "--delete lists what it would delete" grep -q "^  ${copy}/small.txt$" <<< "${out}"
+check "--delete counts files and dirs" grep -q "permanently removed: 5 files and 1 directories" <<< "${out}"
+selectedLog="$(sed -n 's/.*Selected files list dumped to: //p' <<< "${out}")"
+check "deletions are not in the selected files list" test "$(grep -c "small.txt" "${selectedLog}")" -eq 0
+check "--delete --dry-run deletes nothing" test -f ${copy}/small.txt
 expect_exit 1 --backup --no-cache --delete --source ${src} --destination ${dest} <<< n
 check "'n' to --delete keeps the file" test -f ${copy}/small.txt
 expect_exit 0 --backup --no-cache --delete --source ${src} --destination ${dest} <<< y
-check "--delete removes it" test ! -e ${copy}/small.txt
+check "--delete removes the file" test ! -e ${copy}/small.txt
+check "--delete removes the dir" test ! -e ${copy}/audio
+expect_exit 0 --backup --no-cache --delete --source ${src} --destination ${dest} </dev/null
+check "--delete with nothing to delete doesn't ask" grep -q "nothing at the destination would be deleted" <<< "${out}"
 
 rm -rf ${dirTest}
 popd || exit 1

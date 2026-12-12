@@ -3,7 +3,7 @@
 driverPy="$(dirname "${BASH_SOURCE[0]}")"/mnemo/driver.py
 dirRepo="$(dirname "${driverPy}")/.."
 
-# Executed rather than sourced: act as driver.py itself, e.g. ./mnemo.sh --heavy 20 --source ~/Downloads
+# Executed rather than sourced: act as driver.py itself, e.g. ./mnemo.sh --heavy-number 20 --source ~/Downloads
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   exec "${driverPy}" "$@"
 fi

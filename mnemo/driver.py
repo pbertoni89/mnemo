@@ -10,13 +10,21 @@ import sys
 # Run as a script, Python puts mnemo/ on sys.path, not the repo root. Replace it with the repo root,
 # so the package imports below work and mnemo/*.py can't shadow other top-level modules.
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-from mnemo import logger  # noqa: E402
+from mnemo import logger, parse_size  # noqa: E402
 from mnemo.backup import backup  # noqa: E402
 from mnemo.crowded import find_crowded  # noqa: E402
-from mnemo.heavy import find_heavy  # noqa: E402
+from mnemo.heavy import find_bigger_than, find_heavy  # noqa: E402
 from mnemo.sed_names import check_sed_names_args, sed_names  # noqa: E402
 from mnemo.squeeze_dups import SQUEEZE_MODE_NAMES, squeeze_dups  # noqa: E402
 from mnemo.stt import ensure_stt_runtime, stt  # noqa: E402
+
+
+def size_arg(text):
+    """argparse type for sizes: parse_size(), with its error shown as a usage error."""
+    try:
+        return parse_size(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
 
 
 def main(args=None):
@@ -25,8 +33,11 @@ def main(args=None):
     # Mutually exclusive group for the main operational modes
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--backup", action="store_true", help="Run the gradual backup process")
-    group.add_argument("--heavy", type=int, nargs='?', const=10, metavar='N',
-                       help="Find the N heaviest files in the sources")
+    group.add_argument("--heavy-number", type=int, nargs='?', const=10, metavar='N',
+                       help="Find the N heaviest files in the sources (default 10)")
+    group.add_argument("--heavy-size", type=size_arg, metavar='SIZE',
+                       help="List the files in the sources bigger than SIZE, e.g. 500MB, 2GB, 1.5G or 4096 (bytes); "
+                            "KB and KiB both mean 1024 bytes")
     group.add_argument("--crowded", type=int, nargs='?', const=10, metavar='N',
                        help="Find the N most crowded directories in the sources")
     group.add_argument("--squeeze-dups", action="store_true",
@@ -112,9 +123,14 @@ def main(args=None):
             sys.exit(1)
 
     # Handle utility routines
-    if parsed_args.heavy is not None:
+    if parsed_args.heavy_number is not None:
         for src in sources:
-            find_heavy(parsed_args.heavy, src)
+            find_heavy(parsed_args.heavy_number, src)
+        sys.exit(0)
+
+    if parsed_args.heavy_size is not None:
+        for src in sources:
+            find_bigger_than(parsed_args.heavy_size, src)
         sys.exit(0)
 
     if parsed_args.crowded is not None:

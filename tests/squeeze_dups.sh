@@ -57,7 +57,7 @@ expect_exit 1 --squeeze-dups --source ${dirTestInp} --destination ${dirTestInp} 
 expect_exit 1 --squeeze-dups --source ${dirTestInp} --destination ${dirTestInp}/.. </dev/null
 expect_exit 1 --squeeze-dups --source ${dirTestInp} --destination ${dirTestInp}/path-1 </dev/null
 # --squeeze-mode only makes sense with --squeeze-dups (argparse errors exit with 2)
-expect_exit 2 --heavy --squeeze-mode merge --source ${dirTestInp} </dev/null
+expect_exit 2 --heavy-number --squeeze-mode merge --source ${dirTestInp} </dev/null
 
 echo -e "\n\n\n"
 create_test_dir
