@@ -15,7 +15,7 @@ from mnemo.backup import backup  # noqa: E402
 from mnemo.crowded import find_crowded  # noqa: E402
 from mnemo.heavy import find_bigger_than, find_heavy  # noqa: E402
 from mnemo.sed_names import check_sed_names_args, sed_names  # noqa: E402
-from mnemo.split import split_files  # noqa: E402
+from mnemo.split import split_files, unsplit_files  # noqa: E402
 from mnemo.squeeze_dups import SQUEEZE_MODE_NAMES, squeeze_dups  # noqa: E402
 from mnemo.stt import ensure_stt_runtime, stt  # noqa: E402
 
@@ -48,6 +48,9 @@ def main(args=None):
     group.add_argument("--stt", action="store_true",
                        help="Speech-to-text: write FILE.txt next to every .m4a/.aac/.amr FILE in the sources "
                             "(ignores --destination; settings via MNEMO_* env vars)")
+    group.add_argument("--unsplit", action="store_true",
+                       help="Rebuild <name> next to every splitted_<name> dir (made by --split) under the sources, "
+                            "keeping the splitted_ dirs (ignores --destination; asks first; needs 7z)")
     group.add_argument("--sed-names", action="store_true",
                        help="Rename every file and directory under the sources whose name contains --from, "
                             "replacing it with --to (ignores --destination; asks for confirmation)")
@@ -70,7 +73,7 @@ def main(args=None):
     parser.add_argument("--exclude", nargs='*', default=[], help="Patterns to exclude")
     parser.add_argument("--blacklist", help="Path to a file containing exclusion patterns for rsync")
     parser.add_argument("--permissive", action="store_true",
-                        help="Skip the free space check and its question (--backup, --split)")
+                        help="Skip the free space check and its question (--backup, --split, --unsplit)")
     parser.add_argument("--delete", action="store_true", help="Enable rsync deletion mode")
     parser.add_argument("--also-repos", action="store_true", help="Do not automatically exclude git repositories")
     parser.add_argument("--no-progress-bar", action="store_true",
@@ -153,6 +156,10 @@ def main(args=None):
 
     if parsed_args.stt:
         stt(sources, parsed_args.dry_run)
+        sys.exit(0)
+
+    if parsed_args.unsplit:
+        unsplit_files(sources, parsed_args.dry_run, parsed_args.permissive)
         sys.exit(0)
 
     if parsed_args.sed_names:

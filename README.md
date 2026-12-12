@@ -56,7 +56,7 @@ Then type `mnemo_` and press Tab to see them. Run instead of sourced, `mnemo.sh`
 ## Usage
 
 ```text
-driver.py (--backup | --heavy-number [N] | --heavy-size SIZE | --crowded [N] | --squeeze-dups | --stt | --sed-names) [options]
+driver.py (--backup | --heavy-number [N] | --heavy-size SIZE | --crowded [N] | --squeeze-dups | --stt | --sed-names | --unsplit) [options]
 ```
 
 Pick exactly one mode.
@@ -65,6 +65,7 @@ Pick exactly one mode.
 |---|---|
 | `--backup` | Copies the sources to the destination. |
 | `--heavy-number [N]` | Lists the N largest files in each source (default 10). |
+| `--unsplit` | Rebuilds the original file next to every `splitted_<name>` folder made by `--split` in the sources, keeping the folders. Ignores `--destination`. |
 | `--heavy-size SIZE` | Lists every file in each source bigger than SIZE, largest first. SIZE is a number with an optional unit: `5` (bytes), `1B`, `2KB`, `3MB`, `1.5GB`, `1TB`. Units are powers of 1024, so `KB` and `KiB` mean the same; case doesn't matter. |
 | `--crowded [N]` | Lists the N directories with the most files directly inside them, in each source (default 10). Symlinks are not counted or followed. |
 | `--squeeze-dups` | Keeps only one copy of each set of identical files, chosen by you. It either moves the other copies out of the sources into the destination, or copies a squeezed version of each source to the destination. |
@@ -83,7 +84,7 @@ Pick exactly one mode.
 | `--exclude PAT [PAT ...]` | Extra exclude patterns on the command line (`--backup` only). |
 | `--dry-run` | Shows what would happen without copying anything. |
 | `--delete` | Also deletes files from the destination that no longer exist in the sources. They are listed first, and you are asked to confirm. |
-| `--permissive` | Skips the free-space check and doesn't ask (`--backup`, `--split`). |
+| `--permissive` | Skips the free-space check and doesn't ask (`--backup`, `--split`, `--unsplit`). |
 | `--also-repos` | Also backs up git repositories, which are skipped by default. |
 | `--no-cache` | Rescans for git repositories instead of using the cache. |
 | `--no-progress-bar` | `--backup` only: instead of rsync's single progress line (bytes, %, speed, time left), print the name of every transferred file as it goes. |
@@ -168,11 +169,15 @@ Some files are too big for where they have to go: a FAT32 stick takes at most 4 
 Split these 2 files into /run/media/me/STICK? [y/N]:
 ```
 
-Each file gets its own `splitted_<name>` folder, in the same place `--backup` would put the file, holding `<name>.7z.001`, `.002`, … To get the file back, with all the volumes in one folder:
+Each file gets its own `splitted_<name>` folder, in the same place `--backup` would put the file, holding `<name>.7z.001`, `.002`, … To get the files back, let mnemo find every `splitted_` folder under some folders and rebuild each file next to its folder:
 
 ```bash
-7z x trip.mp4.7z.001
+./mnemo/driver.py --unsplit --source /run/media/me/STICK --dry-run
+./mnemo/driver.py --unsplit --source /run/media/me/STICK
+# -> /run/media/me/STICK/home/me/Videos/2024/trip.mp4, next to splitted_trip.mp4/
 ```
+
+or do it by hand on one file, with all its volumes in one folder: `7z x trip.mp4.7z.001`.
 
 Things to know:
 
@@ -182,6 +187,12 @@ Things to know:
 - A `splitted_` folder that already exists is skipped, so you can run the same command again after an interruption. It isn't redone if the original changed since; delete it to redo it.
 - If the files don't fit in the free space, mnemo warns and asks first (`--permissive` skips that question).
 - The original files are never modified.
+
+About `--unsplit`:
+
+- It lists every `splitted_` folder it found, with what it would rebuild and what it skips: files already next to their folder, and folders without a `<name>.7z.001`. Then it asks (after a free-space warning, if needed).
+- 7z checks every volume's checksum while extracting. A damaged or missing volume makes that file fail, and nothing is written for it; the others go on, and the run ends with exit status 1.
+- An existing file is never overwritten, and the `splitted_` folders are kept. Delete them yourself once you're happy with the result.
 
 ### Back up a messy folder without its duplicates
 

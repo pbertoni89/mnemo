@@ -92,6 +92,30 @@ check "an unreadable file is reported" grep -q "Cannot split ${src}/a/locked" <<
 check "and leaves nothing behind" test -z "$(ls -A ${copy}/a | grep locked)"
 chmod 600 ${src}/a/locked
 
+echo "=== --unsplit ==="
+mkdir ${copy}/splitted_novolumes
+expect_exit 0 --unsplit --dry-run --source ${dest} </dev/null
+check "plan lists big" grep -q "${copy}/a/splitted_big/ (3 volumes)  ->  ${copy}/a/big$" <<< "${out}"
+check "plan skips a dir without a first volume" grep -q "splitted_novolumes/  \[SKIPPED: no novolumes.7z.001 inside\]" <<< "${out}"
+check "dry run rebuilds nothing" test ! -e ${copy}/a/big
+expect_exit 1 --unsplit --source ${dest} <<< n
+check "'n' rebuilds nothing" test ! -e ${copy}/a/big
+expect_exit 0 --unsplit --source ${dest} <<< y
+check "big rebuilt identical, next to its dir" cmp -s ${copy}/a/big ${src}/a/big
+check "odd name rebuilt identical" cmp -s "${copy}/b/@we*ird -x.bin" "${src}/b/@we*ird -x.bin"
+check "splitted_ dirs are kept" test -f ${copy}/a/splitted_big/big.7z.003
+check "no partial dirs left" test -z "$(find ${dest} -name '*.mnemo-partial')"
+expect_exit 0 --unsplit --source ${dest} </dev/null
+check "existing files are skipped without asking" grep -q "0 files to rebuild" <<< "${out}"
+
+# A damaged volume: 7z's CRC check fails, and the damaged file must not land next to the dir
+rm ${copy}/a/big
+printf 'XXXX' | dd of=${copy}/a/splitted_big/big.7z.002 bs=1 seek=5000 conv=notrunc status=none
+expect_exit 1 --unsplit --source ${dest} <<< y
+check "a damaged volume is reported" grep -q "Cannot unsplit ${copy}/a/splitted_big: .*CRC Failed" <<< "${out}"
+check "and nothing is rebuilt" test ! -e ${copy}/a/big
+check "and no partial dir is left" test -z "$(find ${dest} -name '*.mnemo-partial')"
+
 rm -rf ${dirTest}
 popd || exit 1
 

@@ -4,7 +4,7 @@ This file guides Claude Code (claude.ai/code) when working in this repository.
 
 ## What this is
 
-`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional), plus `7z` for `--split`. The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, `tests/split.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
+`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional), plus `7z` for `--split` and `--unsplit`. The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, `tests/split.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
 
 The code is the `mnemo/` package, one module per mode, plus a small command line:
 
@@ -16,7 +16,7 @@ The code is the `mnemo/` package, one module per mode, plus a small command line
 | `mnemo/crowded.py` | `--crowded`: `find_crowded()`, a single `os.scandir` walk (`count_files_per_dir()`) that counts the regular files directly in each dir, like `find -maxdepth 1 -type f` (symlinks neither counted nor followed). On a terminal it shows a `N dirs scanned...` line on stderr, refreshed every second and kept out of the log. |
 | `mnemo/squeeze_dups.py` | `--squeeze-dups`: duplicate scan, group prompting, mode 1 (move to `mnemo-trash`) and mode 2 (rsync copy). |
 | `mnemo/sed_names.py` | `--sed-names`: plan, preview and apply the bulk renames. |
-| `mnemo/split.py` | `--heavy-size … --split CHUNK`: `split_files()` (plan, checks, prompt) and `split_one()` (7z volumes of one file). |
+| `mnemo/split.py` | `--heavy-size … --split CHUNK`: `split_files()` (plan, checks, prompt) and `split_one()` (7z volumes of one file). `--unsplit`: `unsplit_files()` and `unsplit_one()`. |
 | `mnemo/stt.py` | `--stt`: the venv re-exec, Whisper model loading and the transcription pool. |
 | `mnemo/__init__.py` | Shared plumbing. |
 
@@ -48,6 +48,7 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-number 20     # heaviest files per source
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-size 1GB      # files over 1 GiB per source
 ./mnemo/driver.py --source DIR --heavy-size 4GB --split 2GB --destination DEST [--dry-run]   # 7z volumes of the big files
+./mnemo/driver.py --unsplit --source DIR [--dry-run]   # rebuild <name> next to every splitted_<name> under DIR
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --crowded 20   # dirs with the most files per source
 
 # Copy keeping one copy of each set of duplicates (mnemo.sh: mnemo_squeeze_dups DIR [DIR...])
@@ -60,7 +61,7 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ./mnemo/driver.py --stt --source DIR [DIR...] [--dry-run]
 ```
 
-The modes `--backup`, `--heavy-number`, `--heavy-size`, `--crowded`, `--squeeze-dups`, `--stt` and `--sed-names` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
+The modes `--backup`, `--heavy-number`, `--heavy-size`, `--crowded`, `--squeeze-dups`, `--stt`, `--sed-names` and `--unsplit` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
 
 `mnemo.sh` is meant to be `source`d: it defines the `mnemo_*` functions, and prints a hint about them only in interactive shells (output from `~/.bashrc` breaks scp/rsync over ssh). Executed instead, it `exec`s `driver.py` with its arguments before defining anything, so `./mnemo.sh --heavy-number 20 …` is the same as `./mnemo/driver.py --heavy-number 20 …`. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
 
@@ -147,6 +148,14 @@ On `q`, only the choices made so far in the current source are copied, without i
 3. It prints the plan (`print`: to split with `~ceil(size/CHUNK)` volumes, then the skipped ones with their reason) and logs the totals. With nothing to split it returns. Dry-run calls `prepare_destination()` (log only) and stops.
 4. If the total size exceeds the destination mount's free space, it warns and asks, unless `--permissive`. Then `Split these N files into DEST? [y/N]`, then `prepare_destination()`, which refuses `/`.
 5. `split_one()` works in a hidden sibling `.splitted_<name>.mnemo-partial` (removed first if a crashed run left one). It runs `7z a -t7z -mx0 -v<CHUNK>b -spd -y ARCHIVE -- NAME` with cwd set to the file's dir: `-spd` turns off wildcards, `--` turns off switches and `@listfile` parsing, and the archive stores the bare name. Then `7z t NAME.7z.001`. Only after both succeed is the partial dir renamed to `splitted_<name>`. Any failure, Ctrl-C included, removes it. `run_7z()` adds `-bso0` and `-bsp1` (progress) on a terminal, and joins 7z's stderr into one warning line. Failures are counted and the run exits 1 at the end.
+
+### `--unsplit`
+
+A mode of its own (in the group), which ignores `--destination`. The user chose to **keep** the `splitted_` dirs after rebuilding.
+
+1. `find_split_dirs()` walks each source for `splitted_<name>` dirs (not followed when symlinked, and not entered). They are deduplicated across nested sources. Each one is to rebuild, skipped because `<name>` already exists next to it (never overwritten), or skipped because it has no `<name>.7z.001`.
+2. It prints the plan, then checks free space **per mount** (each file is rebuilt on its dir's mount) and asks like `--split`, then `Rebuild these N files…? [y/N]`. Dry-run stops after the plan.
+3. `unsplit_one()` runs `7z x -o<partial> -spd -y -- <name>.7z.001` into a hidden sibling `.<name>.mnemo-partial`, and moves `<name>` into place only if 7z exited 0, the file is there, and the target is still free. **On a CRC error 7z exits non-zero but leaves the damaged file**, hence the partial dir. **7z replaces `*` in the `-o` path with the archive name**, so the partial dir's name has `*` replaced by `_`. The partial dir is always removed.
 
 ## How `stt()` works
 
