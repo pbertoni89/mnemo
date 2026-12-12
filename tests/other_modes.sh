@@ -132,6 +132,8 @@ check "--also-repos copies the repo" test -f ${copy}/repo/code.py
 
 rm ${src}/small.txt
 rm -r ${src}/audio
+# A --squeeze-dups trash inside the mirror is never in the sources, yet --delete must leave it alone
+mkdir -p ${copy}/many/mnemo-trash && echo dup > ${copy}/many/mnemo-trash/f1
 expect_exit 0 --backup --no-cache --delete --dry-run --source ${src} --destination ${dest} </dev/null
 check "--delete lists what it would delete" grep -q "^  ${copy}/small.txt$" <<< "${out}"
 check "--delete counts files and dirs" grep -q "permanently removed: 5 files and 1 directories" <<< "${out}"
@@ -143,6 +145,7 @@ check "'n' to --delete keeps the file" test -f ${copy}/small.txt
 expect_exit 0 --backup --no-cache --delete --source ${src} --destination ${dest} <<< y
 check "--delete removes the file" test ! -e ${copy}/small.txt
 check "--delete removes the dir" test ! -e ${copy}/audio
+check "--delete keeps mnemo-trash" test -f ${copy}/many/mnemo-trash/f1
 expect_exit 0 --backup --no-cache --delete --source ${src} --destination ${dest} </dev/null
 check "--delete with nothing to delete doesn't ask" grep -q "nothing at the destination would be deleted" <<< "${out}"
 

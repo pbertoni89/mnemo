@@ -32,6 +32,18 @@ function expect_exit()
   fi
 }
 
+# Usage: check DESCRIPTION COMMAND...   (passes if COMMAND succeeds)
+function check()
+{
+  local what=$1; shift
+  if "$@"; then
+    echo "OK: ${what}"
+  else
+    echo "FAIL: ${what}"
+    failures=$((failures + 1))
+  fi
+}
+
 function show_dirs()
 {
   echo "INP DIR"
@@ -54,7 +66,7 @@ failures=0
 create_test_dir
 # These must fail on the destination checks, before the squeeze mode prompt (stdin closed: any prompt would abort)
 expect_exit 1 --squeeze-dups --source ${dirTestInp} --destination ${dirTestInp} </dev/null
-expect_exit 1 --squeeze-dups --source ${dirTestInp} --destination ${dirTestInp}/.. </dev/null
+expect_exit 1 --squeeze-dups --source ${dirTestInp} ${dirTestInp}/path-2 --destination ${dirTestOut} </dev/null
 expect_exit 1 --squeeze-dups --source ${dirTestInp} --destination ${dirTestInp}/path-1 </dev/null
 # --squeeze-mode only makes sense with --squeeze-dups (argparse errors exit with 2)
 expect_exit 2 --heavy-number --squeeze-mode merge --source ${dirTestInp} </dev/null
@@ -64,11 +76,19 @@ create_test_dir
 # Answers: y to "Proceed?", then keep copy 1 of the a1/a2 group
 expect_exit 0 --squeeze-dups --squeeze-mode discard --source ${dirTestInp} --destination ${dirTestOut} <<< $'y\n1'
 show_dirs
+# Same layout as --backup: DEST/<absolute path of the source>
+check "discard: kept copy stays" test -f ${dirTestInp}/path-1/to/a1
+check "discard: other copy left the source" test ! -e ${dirTestInp}/path-2/tooo/a2
+check "discard: other copy in DEST/<abs src>/mnemo-trash" test -f ${dirTestOut}${dirTestInp}/mnemo-trash/path-2/tooo/a2
 
 echo -e "\n\n\n"
 create_test_dir
 expect_exit 0 --squeeze-dups --squeeze-mode merge --source ${dirTestInp} --destination ${dirTestOut} <<< $'y\n1'
 show_dirs
+check "merge: chosen copy in DEST/<abs src>" test -f ${dirTestOut}${dirTestInp}/path-1/to/a1
+check "merge: non-duplicate copied" test -f ${dirTestOut}${dirTestInp}/path-2/tooo/b1
+check "merge: other copy not copied" test ! -e ${dirTestOut}${dirTestInp}/path-2/tooo/a2
+check "merge: sources untouched" test -f ${dirTestInp}/path-2/tooo/a2
 
 popd || exit 1
 

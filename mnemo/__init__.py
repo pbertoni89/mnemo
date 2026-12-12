@@ -18,6 +18,10 @@ LOGS_DIR = os.path.join(DATA_DIR, "logs")
 CACHE_DIR = os.path.join(DATA_DIR, ".cache")
 DATE_SUFFIX = time.strftime("%Y%m%d-%H%M%S")
 
+# --squeeze-dups mode 1 moves discarded duplicates into DEST/<abs path of source>/mnemo-trash, inside the same
+# mirror --backup writes to; --backup --delete protects these dirs, so nothing is ever deleted outright.
+SQUEEZE_TRASH_DIR = "mnemo-trash"
+
 # Configure logger to tee to both stdout and a date-stamped file
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)

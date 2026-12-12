@@ -5,7 +5,7 @@ A small backup helper for Linux. It copies the directories you care about onto a
 - **Incremental**: only new or changed files are copied, so the second run is much faster than the first.
 - **Safe by default**: it refuses to write anywhere that isn't a separate mount or that lies inside a folder being backed up, checks free space before starting, asks before deleting anything, and has `--dry-run` for every mode.
 - **Transcripts of voice notes**: `--stt` writes a text transcript next to each audio recording, so they can be searched (see below).
-- **Readable layout**: `--backup` puts files at `DESTINATION/<their absolute path>`. For example, `/home/me/Documents/cv.pdf` ends up at `DESTINATION/home/me/Documents/cv.pdf`, so restoring a file is a plain copy. `--squeeze-dups` instead puts each source folder directly under the destination, by its own name (see below).
+- **Readable layout**: `--backup` puts files at `DESTINATION/<their absolute path>`. For example, `/home/me/Documents/cv.pdf` ends up at `DESTINATION/home/me/Documents/cv.pdf`, so restoring a file is a plain copy. `--squeeze-dups` uses the same layout.
 
 ## Requirements
 
@@ -156,7 +156,7 @@ Add the culprits to `blacklist_personal.txt` and run the backup again. If the de
 
 ```text
 How do you want to squeeze duplicates?
-  1) Just remove the discarded ones (moved out of the sources into DEST/<source name>/mnemo-trash, nothing else is copied) [--squeeze-mode discard]
+  1) Just remove the discarded ones (moved out of the sources into DEST/<source path>/mnemo-trash, nothing else is copied) [--squeeze-mode discard]
   2) Squeeze and merge inside destination (the sources are left untouched) [--squeeze-mode merge]
 Choice [1-2]:
 ```
@@ -190,10 +190,10 @@ mnemo_squeeze_dups ~/Downloads --destination /run/media/me/BIGDISK/squeezed    #
 mnemo_squeeze_dups ~/Downloads --destination /run/media/me/BIGDISK/squeezed --squeeze-mode discard
 ```
 
-Pressing `1` in the example above keeps `~/Downloads/baz/gem.txt` and moves `~/Downloads/foo/bar.txt` to `/run/media/me/BIGDISK/squeezed/Downloads/mnemo-trash/foo/bar.txt`. As in mode 2, mnemo first confirms where things will go:
+Pressing `1` in the example above keeps `~/Downloads/baz/gem.txt` and moves `~/Downloads/foo/bar.txt` to `/run/media/me/BIGDISK/squeezed/home/me/Downloads/mnemo-trash/foo/bar.txt`. As in mode 2, mnemo first confirms where things will go:
 
 ```text
-Ready to squeeze duplicates. Discarded copies will be moved to /run/media/me/BIGDISK/squeezed/Downloads/mnemo-trash. Proceed? [y/N]:
+Ready to squeeze duplicates. Discarded copies will be moved to /run/media/me/BIGDISK/squeezed/home/me/Downloads/mnemo-trash. Proceed? [y/N]:
 ```
 
 Things to know:
@@ -206,7 +206,7 @@ Things to know:
 - Folders left empty in the source are not removed.
 - At the end mnemo shows each source folder's size before and after, the size of its `mnemo-trash`, and the total space spared in the sources.
 - With `--dry-run`, it lists what it would move and an estimate of the space spared, and moves nothing.
-- `mnemo-trash` sits inside `DESTINATION/<source name>`, the same folder mode 2 writes to. If you use both modes with the same destination, the trash ends up inside the squeezed copy.
+- `mnemo-trash` sits inside `DESTINATION/<source path>`, the same folder mode 2 and `--backup` write to. If you use them with the same destination, the trash ends up inside the copy. `--backup --delete` never deletes a `mnemo-trash` folder, even though it isn't in the sources.
 
 #### Mode 2: squeeze and merge inside the destination
 
@@ -218,25 +218,19 @@ This copies everything to the destination, except the copies you didn't choose. 
 mnemo_squeeze_dups ~/Downloads --destination /run/media/me/BIGDISK/squeezed
 ```
 
-Each source is copied into a folder with the same name directly under the destination, so `~/Downloads` becomes `/run/media/me/BIGDISK/squeezed/Downloads`. Relative paths work too, which is handy on the backup drive itself:
+As with `--backup`, each source keeps its full path under the destination, so `~/Downloads` becomes `/run/media/me/BIGDISK/squeezed/home/me/Downloads`. If the destination is your backup folder, the squeezed copy lands exactly where `--backup` would put the same files.
 
-```bash
-cd /run/media/me/BIGDISK/dumps-audio
-mnemo_squeeze_dups . --destination ../dumps-squeezed-audio
-# -> /run/media/me/BIGDISK/dumps-squeezed-audio/dumps-audio
-```
-
-Because of this, two sources can't share a name (for example `~/a/photos` and `~/b/photos`). mnemo refuses to start rather than mix them. It also refuses a destination that would land on the source itself, such as `--source /x/foo --destination /x`.
+mnemo refuses a source that lies inside another source (for example `~/Downloads` and `~/Downloads/old`), because duplicates are matched per source and the two would be squeezed into the same place.
 
 Before doing anything, mnemo shows where the output will go and waits for confirmation. This is handy when you forget `--destination` and would otherwise get the default:
 
 ```text
-Ready to squeeze duplicates. Output directory will be /run/media/pbertoni/storage/pb-backup/Downloads. Proceed? [y/N]:
+Ready to squeeze duplicates. Output directory will be /run/media/pbertoni/storage/pb-backup/home/me/Downloads. Proceed? [y/N]:
 ```
 
 `n` or just pressing Enter stops without creating or copying anything. With `--dry-run` there's no question; the output folder is only printed.
 
-In the example above, pressing `1` saves `DESTINATION/Downloads/baz/gem.txt`. `foo/bar.txt` is not copied.
+In the example above, pressing `1` saves `DESTINATION/home/me/Downloads/baz/gem.txt`. `foo/bar.txt` is not copied.
 
 Things to know:
 
@@ -251,7 +245,7 @@ Things to know:
   ```text
   --- Space used (du -sh) ---
        41G  /home/me/Downloads
-       29G  /run/media/me/BIGDISK/squeezed/Downloads
+       29G  /run/media/me/BIGDISK/squeezed/home/me/Downloads
   squeeze_dups elapsed time: 00h 12m 40s, spared space: 12G
   ```
 
@@ -423,7 +417,7 @@ VBoxManage modifymedium disk /path/to/disk.vdi --compact
 - **"Destination mountpoint is '/'"**: the drive isn't mounted, so the destination would end up on your system disk. Mount the drive and try again.
 - **"Permission denied creating destination directory"**: same cause; check that the drive is mounted and writable.
 - **"Destination … is inside source …"**: the destination is one of the folders being backed up, or lies inside one. Every run would copy the backup into itself. Pick a destination outside all sources, such as a sibling folder (`../something`).
-- **"Source … would be copied to …, which overlaps it"** (`--squeeze-dups`): the source would be copied onto itself, usually because `--destination` is the source's parent folder. Use a different destination.
+- **"Source … would be written to …, which overlaps it"** (`--squeeze-dups`): the copy would land on the source itself, for example with `--destination /` or a destination containing a symlink back into the sources. Use a different destination.
 - **A new git repository is still being backed up, or an old one skipped**: the list of repositories is cached in `.cache/cache.json`. Delete that file to rescan, or use `--no-cache` for a single run.
 - **"Backup completed with rsync warnings (code 23/24)"**: some files couldn't be read or vanished during the copy. Check the `*_stderr_*` log for details.
 

@@ -1,7 +1,7 @@
 """--squeeze-dups: keep one user-chosen copy of each set of identical files.
 
-Mode 1 moves the discarded copies to DEST/<source name>/mnemo-trash; mode 2 copies a squeezed
-tree of each source to DEST/<source name>.
+Both write under DEST/<absolute path of the source>, the same layout as --backup: mode 1 moves the
+discarded copies to its mnemo-trash subdirectory, mode 2 copies a squeezed tree of the source there.
 """
 import csv
 import errno
@@ -14,7 +14,7 @@ import time
 from collections import defaultdict
 
 from mnemo import (
-    LOGS_DIR, DATE_SUFFIX, logger,
+    LOGS_DIR, DATE_SUFFIX, SQUEEZE_TRASH_DIR, logger,
     format_elapsed, is_within, du_bytes, human_size, md5_file, ask_yes_no, ask_number,
     check_destination_outside_sources, prepare_destination, remind_unmount, resolve_destination,
 )
@@ -78,12 +78,12 @@ def find_duplicate_groups(src):
 
 
 def squeeze_target(src, dest):
-    """Where --squeeze-dups puts `src`: dest/<basename of src>."""
-    return os.path.join(dest, os.path.basename(src))
+    """Where --squeeze-dups puts `src` (an absolute path): dest/<absolute path of src>, as --backup does."""
+    return os.path.join(dest, src.lstrip(os.sep))
 
 
 def rsync_file_list(chosen, singles, src, dest, dry_run):
-    """Copy `chosen` duplicates and `singles`, both [(abs path, md5 or None)] under `src`, to dest/<basename of src>/.
+    """Copy `chosen` duplicates and `singles`, both [(abs path, md5 or None)] under `src`, to dest/<abs path of src>/.
 
     Everything goes in one rsync --files-from pass, so files already up to date at the
     destination are skipped and re-runs are cheap. Every entry is also recorded in
@@ -109,10 +109,10 @@ def rsync_file_list(chosen, singles, src, dest, dry_run):
     transferred = 0
 
     # rsync's input list is a throwaway temp file: NUL-separated (--from0) so any name is safe.
-    # Paths are relative to the parent of src, which is the rsync source dir; --files-from implies
-    # --relative, so they are recreated as dest/<basename of src>/... --out-format prints one line
-    # per transferred item, relative to that same parent.
-    base = os.path.dirname(src)
+    # Paths are relative to '/', which is the rsync source dir; --files-from implies --relative, so
+    # they are recreated as dest/<absolute path>, the same layout as --backup's rsync -R. --out-format
+    # prints one line per transferred item, relative to that same '/'.
+    base = os.sep
     with tempfile.NamedTemporaryFile('w', prefix="mnemo_squeeze_dups_", suffix=".lst") as list_f:
         list_f.write(''.join(os.path.relpath(path, base) + '\0' for _was_dup, path, _digest in entries))
         list_f.flush()
@@ -120,7 +120,7 @@ def rsync_file_list(chosen, singles, src, dest, dry_run):
         cmd = ["rsync", "-a", "--from0", f"--files-from={list_f.name}", "--out-format=%n"]
         if dry_run:
             cmd.append("--dry-run")
-        cmd.extend([base.rstrip(os.sep) + "/", dest + "/"])
+        cmd.extend([base, dest + "/"])
 
         logger.info(f"Syncing {len(entries)} entries to {squeeze_target(src, dest)} "
                     f"(rsync stderr: {stderr_log_path})...")
@@ -196,13 +196,11 @@ SQUEEZE_MOVE, SQUEEZE_MERGE = 1, 2
 # --squeeze-mode values, so the mode can be given on the command line instead of being asked
 SQUEEZE_MODE_NAMES = {"discard": SQUEEZE_MOVE, "merge": SQUEEZE_MERGE}
 
-SQUEEZE_TRASH_DIR = "mnemo-trash"
-
 
 def ask_squeeze_mode():
     """Ask whether to move discarded duplicates out of the sources or copy a squeezed tree to the destination."""
     print("How do you want to squeeze duplicates?\n"
-          f"  1) Just remove the discarded ones (moved out of the sources into DEST/<source name>/{SQUEEZE_TRASH_DIR}, "
+          f"  1) Just remove the discarded ones (moved out of the sources into DEST/<source path>/{SQUEEZE_TRASH_DIR}, "
           "nothing else is copied) [--squeeze-mode discard]\n"
           "  2) Squeeze and merge inside destination (the sources are left untouched) [--squeeze-mode merge]")
     mode = ask_number("Choice [1-2]: ", 2)
@@ -213,7 +211,7 @@ def ask_squeeze_mode():
 
 
 def trash_dir(src, dest):
-    """Where mode 1 moves the discarded duplicates of `src`: dest/<basename of src>/mnemo-trash."""
+    """Where mode 1 moves the discarded duplicates of `src`: dest/<abs path of src>/mnemo-trash."""
     return os.path.join(squeeze_target(src, dest), SQUEEZE_TRASH_DIR)
 
 
@@ -252,7 +250,7 @@ def move_verified(path, target, digest):
 
 
 def move_discarded(moves, src, dest, dry_run):
-    """Move each discarded duplicate of `src` to dest/<basename>/mnemo-trash/<path relative to src>.
+    """Move each discarded duplicate of `src` to dest/<abs path of src>/mnemo-trash/<path relative to src>.
 
     `moves` is [(discarded_path, kept_path, digest)]. Every move is recorded in
     logs/mnemo_squeeze_dups_moved_<date>.csv (moved_path,trash_path,kept_path,md5sum).
@@ -309,7 +307,7 @@ def move_discarded(moves, src, dest, dry_run):
 
 def move_dups(sources, dest, dry_run, mountpoint):
     """Mode 1 of --squeeze-dups: keep one user-chosen copy of each set of duplicates in place, and move the
-    others to dest/<basename>/mnemo-trash, so they leave the source without being lost.
+    others to dest/<abs path of src>/mnemo-trash, so they leave the source without being lost.
 
     Per source: ask about every group, then move. On 'q', the choices made so far in the current
     source are still carried out, and the remaining sources are not processed.
@@ -367,29 +365,26 @@ def squeeze_dups(dest_raw, sources, dry_run, mode_name=None):
     `mode_name` is a key of SQUEEZE_MODE_NAMES (from --squeeze-mode); if None, the mode is asked,
     after the destination checks so an invalid destination fails without prompting.
 
-    1) move_dups(): move the discarded copies out of the sources into dest/<basename>/mnemo-trash.
-    2) Copy each source to dest/<basename of source>: ask about every duplicate group first,
+    1) move_dups(): move the discarded copies out of the sources into dest/<abs path of src>/mnemo-trash.
+    2) Copy each source to dest/<absolute path of source>, as --backup does: ask about every duplicate group first,
        then copy the chosen files plus every non-duplicate file in one rsync pass. On 'q', only
        the choices made so far in the current source are copied, and the remaining sources are
        not processed. At the end, logs the du -sh size of each processed source and of its copy.
-    Both modes write under dest/<basename of source>, so they share the same checks and confirmation.
+    Both modes write under dest/<absolute path of source>, so they share the same checks and confirmation.
     """
     start_time = time.time()
     dest = resolve_destination(dest_raw)
 
-    # Sources land at dest/<basename>, so two sources with the same basename would merge
-    basenames = defaultdict(list)
+    # Duplicates are matched per source, so a source inside another would be squeezed twice, with
+    # possibly different picks, into the same copy (mode 2) or moved twice (mode 1)
     for src in sources:
-        basenames[os.path.basename(src)].append(src)
-    clashes = {name: srcs for name, srcs in basenames.items() if len(srcs) > 1}
-    if clashes:
-        for name, srcs in clashes.items():
-            logger.error(f"Sources {', '.join(srcs)} would all be written to {os.path.join(dest, name)}.")
-        logger.error("Each source must have a different basename. Halting.")
-        sys.exit(1)
+        for other in sources:
+            if src != other and is_within(src, other):
+                logger.error(f"Source {src} is inside source {other}. Pass only one of them. Halting.")
+                sys.exit(1)
 
     check_destination_outside_sources(dest, sources)
-    # e.g. --source /x/foo --destination /x would write /x/foo (or /x/foo/mnemo-trash) onto the source
+    # Only possible with --destination / or a symlink back into the sources, e.g. DEST/home -> /home
     for src in sources:
         target = squeeze_target(src, dest)
         if is_within(target, src) or is_within(src, target):

@@ -7,7 +7,7 @@ import sys
 import time
 
 from mnemo import (
-    CACHE_DIR, LOGS_DIR, DATE_SUFFIX, logger,
+    CACHE_DIR, LOGS_DIR, DATE_SUFFIX, SQUEEZE_TRASH_DIR, logger,
     format_elapsed, get_directory_size, ask_yes_no,
     check_destination_outside_sources, prepare_destination, remind_unmount, resolve_destination,
 )
@@ -134,7 +134,7 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
     logger.info("Listing selected files...")
     list_cmd = ["rsync", "-aR", "--dry-run", "--out-format=%i %n"]
     if delete_mode:
-        list_cmd.append("--delete")
+        list_cmd.extend(["--delete", f"--filter=P {SQUEEZE_TRASH_DIR}/"])
     for exc in exclude:
         list_cmd.extend(["--exclude", exc])
     if blacklist_path:
@@ -219,7 +219,8 @@ def backup(dest_raw, sources, exclude, dry_run, verbose, blacklist=None, permiss
     if dry_run:
         rsync_cmd.append("--dry-run")
     if delete_mode:
-        rsync_cmd.append("--delete")
+        # P(rotect): a squeeze-dups trash inside the mirror is never in the sources, but must survive --delete
+        rsync_cmd.extend(["--delete", f"--filter=P {SQUEEZE_TRASH_DIR}/"])
 
     for exc in exclude:
         rsync_cmd.extend(["--exclude", exc])
