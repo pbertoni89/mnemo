@@ -4,7 +4,7 @@ This file guides Claude Code (claude.ai/code) when working in this repository.
 
 ## What this is
 
-`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional). The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
+`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional), plus `7z` for `--split`. The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, `tests/split.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
 
 The code is the `mnemo/` package, one module per mode, plus a small command line:
 
@@ -16,6 +16,7 @@ The code is the `mnemo/` package, one module per mode, plus a small command line
 | `mnemo/crowded.py` | `--crowded`: `find_crowded()`, a single `os.scandir` walk (`count_files_per_dir()`) that counts the regular files directly in each dir, like `find -maxdepth 1 -type f` (symlinks neither counted nor followed). On a terminal it shows a `N dirs scanned...` line on stderr, refreshed every second and kept out of the log. |
 | `mnemo/squeeze_dups.py` | `--squeeze-dups`: duplicate scan, group prompting, mode 1 (move to `mnemo-trash`) and mode 2 (rsync copy). |
 | `mnemo/sed_names.py` | `--sed-names`: plan, preview and apply the bulk renames. |
+| `mnemo/split.py` | `--heavy-size … --split CHUNK`: `split_files()` (plan, checks, prompt) and `split_one()` (7z volumes of one file). |
 | `mnemo/stt.py` | `--stt`: the venv re-exec, Whisper model loading and the transcription pool. |
 | `mnemo/__init__.py` | Shared plumbing. |
 
@@ -46,6 +47,7 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 # Analysis modes
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-number 20     # heaviest files per source
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-size 1GB      # files over 1 GiB per source
+./mnemo/driver.py --source DIR --heavy-size 4GB --split 2GB --destination DEST [--dry-run]   # 7z volumes of the big files
 ./mnemo/driver.py --whitelist ./whitelist_personal.txt --crowded 20   # dirs with the most files per source
 
 # Copy keeping one copy of each set of duplicates (mnemo.sh: mnemo_squeeze_dups DIR [DIR...])
@@ -135,6 +137,16 @@ On `q`, only the choices made so far in the current source are copied, without i
 3. `find_conflicts()` marks entries to skip: the new name is `.`/`..`, something else already exists there, or an earlier entry claims the same new path. A target that `samestat`s the entry itself (a case-only rename on a case-insensitive filesystem) is not a conflict.
 4. It prints every entry in path order (`print`, as a raw listing), with conflicts tagged `[SKIPPED: target already exists]`, then logs the totals by kind. Dry-run stops here. Otherwise `ask_yes_no()` must say yes; anything else exits 1.
 5. Each rename re-checks the target right before `os.rename`, because `os.rename` silently replaces an existing file. Failures are logged and the run goes on, then exits 1 at the end.
+
+## How `--split` works
+
+`--split CHUNK` extends `--heavy-size` (argparse rejects it alone, and a CHUNK of 0). `main()` collects `find_bigger_than(…, show=False)` over the sources and hands the list to `split_files()`. The user's design choices, keep them: 7z volumes with no compression, the `--backup` layout, a `splitted_` prefix, files not bigger than CHUNK skipped, always verified, free space checked like `--backup`, existing dirs skipped without any staleness check.
+
+1. It halts if `7z` is missing, then runs `resolve_destination()` and `check_destination_outside_sources()`.
+2. Each file goes to `split_dir()` = `DEST/<abs dir of the file>/splitted_<name>`. It's skipped if the file isn't bigger than CHUNK or if that dir already exists (`lexists`). Files are deduplicated, since nested sources can list one twice.
+3. It prints the plan (`print`: to split with `~ceil(size/CHUNK)` volumes, then the skipped ones with their reason) and logs the totals. With nothing to split it returns. Dry-run calls `prepare_destination()` (log only) and stops.
+4. If the total size exceeds the destination mount's free space, it warns and asks, unless `--permissive`. Then `Split these N files into DEST? [y/N]`, then `prepare_destination()`, which refuses `/`.
+5. `split_one()` works in a hidden sibling `.splitted_<name>.mnemo-partial` (removed first if a crashed run left one). It runs `7z a -t7z -mx0 -v<CHUNK>b -spd -y ARCHIVE -- NAME` with cwd set to the file's dir: `-spd` turns off wildcards, `--` turns off switches and `@listfile` parsing, and the archive stores the bare name. Then `7z t NAME.7z.001`. Only after both succeed is the partial dir renamed to `splitted_<name>`. Any failure, Ctrl-C included, removes it. `run_7z()` adds `-bso0` and `-bsp1` (progress) on a terminal, and joins 7z's stderr into one warning line. Failures are counted and the run exits 1 at the end.
 
 ## How `stt()` works
 

@@ -15,6 +15,7 @@ from mnemo.backup import backup  # noqa: E402
 from mnemo.crowded import find_crowded  # noqa: E402
 from mnemo.heavy import find_bigger_than, find_heavy  # noqa: E402
 from mnemo.sed_names import check_sed_names_args, sed_names  # noqa: E402
+from mnemo.split import split_files  # noqa: E402
 from mnemo.squeeze_dups import SQUEEZE_MODE_NAMES, squeeze_dups  # noqa: E402
 from mnemo.stt import ensure_stt_runtime, stt  # noqa: E402
 
@@ -37,7 +38,7 @@ def main(args=None):
                        help="Find the N heaviest files in the sources (default 10)")
     group.add_argument("--heavy-size", type=size_arg, metavar='SIZE',
                        help="List the files in the sources bigger than SIZE, e.g. 500MB, 2GB, 1.5G or 4096 (bytes); "
-                            "KB and KiB both mean 1024 bytes")
+                            "KB and KiB both mean 1024 bytes. See also --split")
     group.add_argument("--crowded", type=int, nargs='?', const=10, metavar='N',
                        help="Find the N most crowded directories in the sources")
     group.add_argument("--squeeze-dups", action="store_true",
@@ -54,6 +55,9 @@ def main(args=None):
     parser.add_argument("--squeeze-mode", choices=list(SQUEEZE_MODE_NAMES),
                         help="With --squeeze-dups: 'discard' moves the discarded copies out of the sources into "
                              "the destination, 'merge' copies a squeezed tree there. Asked if omitted")
+    parser.add_argument("--split", type=size_arg, metavar='CHUNK',
+                        help="With --heavy-size: cut each listed file bigger than CHUNK into uncompressed 7z volumes "
+                             "of CHUNK bytes, in DEST/<abs dir>/splitted_<name>/ (same size syntax; asks first)")
     parser.add_argument("--from", dest="sed_from", metavar="OLD",
                         help="With --sed-names: the literal text to replace in names (case-sensitive; "
                              "letters, digits, '.', '-' and '_' only)")
@@ -66,7 +70,7 @@ def main(args=None):
     parser.add_argument("--exclude", nargs='*', default=[], help="Patterns to exclude")
     parser.add_argument("--blacklist", help="Path to a file containing exclusion patterns for rsync")
     parser.add_argument("--permissive", action="store_true",
-                        help="Skip sufficient space checks and prompt for continuation")
+                        help="Skip the free space check and its question (--backup, --split)")
     parser.add_argument("--delete", action="store_true", help="Enable rsync deletion mode")
     parser.add_argument("--also-repos", action="store_true", help="Do not automatically exclude git repositories")
     parser.add_argument("--no-progress-bar", action="store_true",
@@ -81,6 +85,10 @@ def main(args=None):
     parsed_args = parser.parse_args(args)
     if parsed_args.squeeze_mode and not parsed_args.squeeze_dups:
         parser.error("--squeeze-mode requires --squeeze-dups")
+    if parsed_args.split is not None and parsed_args.heavy_size is None:
+        parser.error("--split requires --heavy-size")
+    if parsed_args.split == 0:
+        parser.error("--split must be bigger than 0")
     if parsed_args.no_progress_bar and not parsed_args.backup:
         parser.error("--no-progress-bar requires --backup")
     if parsed_args.sed_names:
@@ -129,8 +137,13 @@ def main(args=None):
         sys.exit(0)
 
     if parsed_args.heavy_size is not None:
+        splitting = parsed_args.split is not None
+        found = []
         for src in sources:
-            find_bigger_than(parsed_args.heavy_size, src)
+            found.extend(find_bigger_than(parsed_args.heavy_size, src, show=not splitting))
+        if splitting:
+            split_files(found, sources, parsed_args.destination, parsed_args.split, parsed_args.dry_run,
+                        parsed_args.permissive)
         sys.exit(0)
 
     if parsed_args.crowded is not None:

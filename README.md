@@ -77,12 +77,13 @@ Pick exactly one mode.
 | `--whitelist FILE` | Reads the directories to work on from a file (it can be combined with `--source`). |
 | `--destination DIR` | Where to copy to. Must be on a separate mount, such as a USB drive. A trailing `/` makes no difference. It must be a directory: if it doesn't exist yet it is created, but an existing file there (or above it) is refused. Default: `/run/media/pbertoni/storage/pb-backup/`. |
 | `--from OLD`, `--to NEW` | `--sed-names` only: the text to replace in names, and its replacement. |
+| `--split CHUNK` | `--heavy-size` only: cuts each listed file bigger than CHUNK into 7z volumes of CHUNK bytes under the destination (same size syntax; see below). |
 | `--squeeze-mode discard\|merge` | `--squeeze-dups` only: mode 1 (`discard`) or mode 2 (`merge`), so it isn't asked. |
 | `--blacklist FILE` | `rsync` exclude patterns (`--backup` only). |
 | `--exclude PAT [PAT ...]` | Extra exclude patterns on the command line (`--backup` only). |
 | `--dry-run` | Shows what would happen without copying anything. |
 | `--delete` | Also deletes files from the destination that no longer exist in the sources. They are listed first, and you are asked to confirm. |
-| `--permissive` | Skips the free-space check and doesn't ask. |
+| `--permissive` | Skips the free-space check and doesn't ask (`--backup`, `--split`). |
 | `--also-repos` | Also backs up git repositories, which are skipped by default. |
 | `--no-cache` | Rescans for git repositories instead of using the cache. |
 | `--no-progress-bar` | `--backup` only: instead of rsync's single progress line (bytes, %, speed, time left), print the name of every transferred file as it goes. |
@@ -149,6 +150,38 @@ Permanently delete these 312 entries from /run/media/me/BIGDISK/backup? [y/N]:
 ```
 
 Add the culprits to `blacklist_personal.txt` and run the backup again. If the destination is too small, `--backup` also offers to open `ncdu` on your largest source.
+
+### Cut big files into chunks
+
+Some files are too big for where they have to go: a FAT32 stick takes at most 4 GB per file, and an upload or mail service often less. `--split CHUNK` cuts every file found by `--heavy-size` into pieces of CHUNK bytes:
+
+```bash
+./mnemo/driver.py --heavy-size 4GB --split 2GB --source ~/Videos --destination /run/media/me/STICK --dry-run
+./mnemo/driver.py --heavy-size 4GB --split 2GB --source ~/Videos --destination /run/media/me/STICK
+```
+
+```text
+     11G  /home/me/Videos/2024/trip.mp4  ->  /run/media/me/STICK/home/me/Videos/2024/splitted_trip.mp4/ (~6 volumes)
+    8.0G  /home/me/Videos/2025/wedding.mov  ->  /run/media/me/STICK/home/me/Videos/2025/splitted_wedding.mov/ (~4 volumes)
+    3.0G  /home/me/Videos/old.mkv  [SKIPPED: not bigger than 2.0G]
+2 files to split into 2.0G volumes (19G); skipped: 1 not bigger than 2.0G, 0 already split.
+Split these 2 files into /run/media/me/STICK? [y/N]:
+```
+
+Each file gets its own `splitted_<name>` folder, in the same place `--backup` would put the file, holding `<name>.7z.001`, `.002`, … To get the file back, with all the volumes in one folder:
+
+```bash
+7z x trip.mp4.7z.001
+```
+
+Things to know:
+
+- It needs `7z` (`dnf install 7zip` / `apt install 7zip`). The volumes aren't compressed, so splitting is about as fast as copying, and the volumes take as much space as the file.
+- Each file's volumes are checked with `7z t` before its `splitted_` folder appears. If anything fails, nothing is left behind for that file, and the run ends with exit status 1.
+- Files not bigger than CHUNK are listed and skipped: there would be nothing to cut.
+- A `splitted_` folder that already exists is skipped, so you can run the same command again after an interruption. It isn't redone if the original changed since; delete it to redo it.
+- If the files don't fit in the free space, mnemo warns and asks first (`--permissive` skips that question).
+- The original files are never modified.
 
 ### Back up a messy folder without its duplicates
 
