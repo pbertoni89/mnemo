@@ -44,7 +44,7 @@ rootPath="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 
 pushd "${rootPath}" || exit 1
 
-source ./driver.sh
+source ./mnemo.sh
 
 driverPyPath=./mnemo/driver.py
 failures=0

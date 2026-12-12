@@ -31,13 +31,13 @@ def ensure_stt_runtime(script):
     """Re-exec `script` (driver.py) under the stt venv's python, with its CUDA libs on LD_LIBRARY_PATH.
 
     faster-whisper is the only non-stdlib dependency, so it lives in REPO/.venv (built by
-    driver.sh's mnemo_stt_setup) rather than the system python. LD_LIBRARY_PATH is only read
+    mnemo.sh's mnemo_stt_setup) rather than the system python. LD_LIBRARY_PATH is only read
     at process start, hence the re-exec instead of setting it in-process. Must run before
     anything is logged: the empty log file of this process is removed, the child opens its own.
     """
     venv_python = os.path.join(STT_VENV, "bin", "python")
     if not os.path.isfile(venv_python):
-        logger.error(f"No stt environment at {STT_VENV}. Create it with: source driver.sh && mnemo_stt_setup")
+        logger.error(f"No stt environment at {STT_VENV}. Create it with: source mnemo.sh && mnemo_stt_setup")
         sys.exit(1)
     if os.environ.get("MNEMO_STT_REEXEC") == "1":
         return  # already re-executed once, don't loop

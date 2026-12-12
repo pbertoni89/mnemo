@@ -36,36 +36,36 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ## Running
 
 ```bash
-# Typical invocation (what driver.sh's mnemo_quick_personal does; run it from the repo root,
-# because the list paths are relative to the current directory)
-./mnemo/driver.py --whitelist ./whitelist.txt --blacklist ./blacklist.txt --backup
+# Typical invocation. mnemo.sh's mnemo_quick_personal runs it from any cwd (it takes the lists from the
+# repo dir); by hand, run it from the repo root, because these list paths are relative
+./mnemo/driver.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup
 
 # Always try changes with a dry run first
-./mnemo/driver.py --whitelist ./whitelist.txt --blacklist ./blacklist.txt --backup --dry-run
+./mnemo/driver.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup --dry-run
 
 # Analysis modes
-./mnemo/driver.py --whitelist ./whitelist.txt --heavy 20     # heaviest files per source
-./mnemo/driver.py --whitelist ./whitelist.txt --crowded 20   # dirs with the most files per source
+./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy 20     # heaviest files per source
+./mnemo/driver.py --whitelist ./whitelist_personal.txt --crowded 20   # dirs with the most files per source
 
-# Copy keeping one copy of each set of duplicates (driver.sh: mnemo_squeeze_dups DIR [DIR...])
+# Copy keeping one copy of each set of duplicates (mnemo.sh: mnemo_squeeze_dups DIR [DIR...])
 ./mnemo/driver.py --squeeze-dups --source DIR [DIR...] [--squeeze-mode discard|merge] [--dry-run]
 
-# Replace literal text in every file/dir name under the sources (driver.sh: mnemo_sed_names FROM TO DIR [DIR...])
+# Replace literal text in every file/dir name under the sources (mnemo.sh: mnemo_sed_names FROM TO DIR [DIR...])
 ./mnemo/driver.py --sed-names --source DIR [DIR...] --from OLD --to NEW [--dry-run]
 
-# Transcribe audio to sibling .txt files (driver.sh: mnemo_stt DIR [DIR...]; env built by mnemo_stt_setup [force])
+# Transcribe audio to sibling .txt files (mnemo.sh: mnemo_stt DIR [DIR...]; env built by mnemo_stt_setup [force])
 ./mnemo/driver.py --stt --source DIR [DIR...] [--dry-run]
 ```
 
 The modes `--backup`, `--heavy`, `--crowded`, `--squeeze-dups`, `--stt` and `--sed-names` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
 
-`driver.sh` is meant to be `source`d, not executed. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
+`mnemo.sh` is meant to be `source`d, not executed. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
 
 ## Layout and local state
 
-- `whitelist.txt`: source directories, one per line, with `#` comments. Gitignored because it's machine-specific.
-- `blacklist.txt`: rsync exclude patterns, passed as `--exclude-from`. Gitignored.
-- `whitelist_work.txt` / `blacklist_work.txt`: the same for `driver.sh`'s `mnemo_quick_work` (all of `/home` to `/mnt/pbertoni/myssd`). Gitignored.
+- `whitelist_personal.txt`: source directories, one per line, with `#` comments. Gitignored (`whitelist_*.txt`) because it's machine-specific.
+- `blacklist_personal.txt`: rsync exclude patterns, passed as `--exclude-from`. Gitignored (`blacklist_*.txt`).
+- `whitelist_work.txt` / `blacklist_work.txt`: the same for `mnemo.sh`'s `mnemo_quick_work` (all of `/home` to `/media/bug/BG-BKP/`). Gitignored.
 - `logs/`: per-run files named with a shared `DATE_SUFFIX` (`%Y%m%d-%H%M%S`). Gitignored.
   - All modes: `mnemo_log_*`, the logger tee.
   - `--backup`: `mnemo_selected_*` (the file list) and `mnemo_backup_rsync_*` (rsync's `--log-file`: one line per transferred file; `mnemo_backup_stdout_*`, rsync's `-v` output, with `--no-progress-bar`) / `mnemo_backup_stderr_*` (rsync errors).

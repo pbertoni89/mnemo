@@ -21,9 +21,9 @@ git clone <this repo> ~/opt/mnemo
 cd ~/opt/mnemo
 ```
 
-Create two plain-text files in the repo root. Both are gitignored, because they're specific to your machine.
+Create two plain-text files in the repo root. Like every `whitelist_*.txt` and `blacklist_*.txt`, they are gitignored, because they're specific to your machine. The suffix names a profile: `mnemo.sh`'s `mnemo_quick_personal` reads the `_personal` pair, and `mnemo_quick_work` reads `whitelist_work.txt` and `blacklist_work.txt`.
 
-**`whitelist.txt`** lists what to back up, one directory per line. Lines starting with `#` are comments.
+**`whitelist_personal.txt`** lists what to back up, one directory per line. Lines starting with `#` are comments.
 
 ```text
 /home/me/Documents
@@ -31,7 +31,7 @@ Create two plain-text files in the repo root. Both are gitignored, because they'
 /home/me/opt
 ```
 
-**`blacklist.txt`** lists what to skip, using `rsync` exclude patterns, one per line. A leading `/` anchors a pattern at the full path (`/home/me/.cache/`), and a trailing `/` makes it match directories only; either way the space estimate leaves the match out too.
+**`blacklist_personal.txt`** lists what to skip, using `rsync` exclude patterns, one per line. A leading `/` anchors a pattern at the full path (`/home/me/.cache/`), and a trailing `/` makes it match directories only; either way the space estimate leaves the match out too.
 
 ```text
 # DIRECTORIES
@@ -48,7 +48,7 @@ Trash-1000
 Optionally, load the shell shortcuts:
 
 ```bash
-source ~/opt/mnemo/driver.sh   # add this to ~/.bashrc to always have them
+source ~/opt/mnemo/mnemo.sh   # add this to ~/.bashrc to always have them
 ```
 
 ## Usage
@@ -93,10 +93,10 @@ Whenever mnemo asks a question, an answer it doesn't recognise is rejected and t
 
 ```bash
 cd ~/opt/mnemo
-./mnemo/driver.py --whitelist whitelist.txt --blacklist blacklist.txt --backup
+./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup
 ```
 
-With `driver.sh` loaded, run `mnemo_quick` from the repo root to do the same thing.
+With `mnemo.sh` loaded, `mnemo_quick_personal` does the same thing from any folder. Extra flags are passed on, e.g. `mnemo_quick_personal --dry-run`.
 
 Before copying, mnemo:
 
@@ -110,7 +110,7 @@ While it copies, rsync's output scrolls past. When it finishes, mnemo reminds yo
 ### See what would happen first
 
 ```bash
-./mnemo/driver.py --whitelist whitelist.txt --blacklist blacklist.txt --backup --dry-run
+./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --dry-run
 ```
 
 ### Back up a single folder to another drive
@@ -124,7 +124,7 @@ While it copies, rsync's output scrolls past. When it finishes, mnemo reminds yo
 This also removes files you have deleted locally:
 
 ```bash
-./mnemo/driver.py --whitelist whitelist.txt --blacklist blacklist.txt --backup --delete
+./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --delete
 # DELETE MODE ENABLED. Files at the destination not present in the sources will be permanently removed.
 # Are you sure you want to proceed with deletion? [y/N]:
 ```
@@ -132,11 +132,11 @@ This also removes files you have deleted locally:
 ### Find out why the backup is too big
 
 ```bash
-./mnemo/driver.py --whitelist whitelist.txt --heavy 20     # the 20 largest files
-./mnemo/driver.py --whitelist whitelist.txt --crowded 20   # the 20 most crowded folders
+./mnemo/driver.py --whitelist whitelist_personal.txt --heavy 20     # the 20 largest files
+./mnemo/driver.py --whitelist whitelist_personal.txt --crowded 20   # the 20 most crowded folders
 ```
 
-Add the culprits to `blacklist.txt` and run the backup again. If the destination is too small, `--backup` also offers to open `ncdu` on your largest source.
+Add the culprits to `blacklist_personal.txt` and run the backup again. If the destination is too small, `--backup` also offers to open `ncdu` on your largest source.
 
 ### Back up a messy folder without its duplicates
 
@@ -202,7 +202,7 @@ This copies everything to the destination, except the copies you didn't choose. 
 
 ```bash
 ./mnemo/driver.py --squeeze-dups --source ~/Downloads --destination /run/media/me/BIGDISK/squeezed
-# or, with driver.sh loaded:
+# or, with mnemo.sh loaded:
 mnemo_squeeze_dups ~/Downloads --destination /run/media/me/BIGDISK/squeezed
 ```
 
@@ -273,7 +273,7 @@ A dry run still asks which mode you want (unless `--squeeze-mode` is given), sin
 
 `--stt` (speech-to-text) finds every `.m4a`, `.aac` and `.amr` file under each source, in any letter case, and writes its transcript next to it, adding `.txt` to the name: `memo.m4a` gets `memo.m4a.txt`. Nothing is copied and `--destination` is ignored.
 
-It needs faster-whisper, which is the only part of mnemo that isn't in the standard library, so it lives in its own environment in `.venv/` in the repo. Create it once, with `driver.sh` loaded:
+It needs faster-whisper, which is the only part of mnemo that isn't in the standard library, so it lives in its own environment in `.venv/` in the repo. Create it once, with `mnemo.sh` loaded:
 
 ```bash
 mnemo_stt_setup         # creates .venv/ (Python 3.12, faster-whisper, CUDA libraries if there's an NVIDIA GPU)
