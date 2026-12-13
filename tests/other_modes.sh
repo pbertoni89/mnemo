@@ -19,11 +19,11 @@ function check()
   fi
 }
 
-# Usage: expect_exit STATUS ARGS...   (runs driver.py; its output is kept in ${out})
+# Usage: expect_exit STATUS ARGS...   (runs mnemo.py; its output is kept in ${out})
 function expect_exit()
 {
   local expected=$1; shift
-  out="$("${driverPyPath}" "$@" 2>&1)"
+  out="$("${mnemoPyPath}" "$@" 2>&1)"
   local status=$?
   echo "${out}"
   check "exit ${expected} for: $*" test ${status} -eq ${expected}
@@ -31,7 +31,7 @@ function expect_exit()
 
 rootPath="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 pushd "${rootPath}" || exit 1
-driverPyPath=./mnemo/driver.py
+mnemoPyPath=./mnemo/mnemo.py
 failures=0
 
 rm -rf ${dirTest}

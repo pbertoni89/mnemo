@@ -1,40 +1,40 @@
 #!/bin/bash
 
-driverPy="$(dirname "${BASH_SOURCE[0]}")"/mnemo/driver.py
-dirRepo="$(dirname "${driverPy}")/.."
+mnemoPy="$(dirname "${BASH_SOURCE[0]}")"/mnemo/mnemo.py
+dirRepo="$(dirname "${mnemoPy}")/.."
 
-# Executed rather than sourced: act as driver.py itself, e.g. ./mnemo.sh --heavy-number 20 --source ~/Downloads
+# Executed rather than sourced: act as mnemo.py itself, e.g. ./mnemo.sh --heavy-number 20 --source ~/Downloads
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  exec "${driverPy}" "$@"
+  exec "${mnemoPy}" "$@"
 fi
 
 function mnemo_quick_personal() {
   clear
-  ${driverPy} --whitelist "${dirRepo}/whitelist_personal.txt" --blacklist "${dirRepo}/blacklist_personal.txt" \
+  ${mnemoPy} --whitelist "${dirRepo}/whitelist_personal.txt" --blacklist "${dirRepo}/blacklist_personal.txt" \
     --destination /run/media/pbertoni/storage/pb-backup/ --backup "${@}"
 }
 
 
-# Usage: mnemo_quick_work [--dry-run] [other driver.py flags]
+# Usage: mnemo_quick_work [--dry-run] [other mnemo.py flags]
 # Backs up all of /home (minus blacklist_work.txt) to the work SSD (git repos skipped).
 # Works from any cwd: the lists are taken from the repo dir.
 function mnemo_quick_work() {
   clear
-  ${driverPy} --whitelist "${dirRepo}/whitelist_work.txt" --blacklist "${dirRepo}/blacklist_work.txt" \
+  ${mnemoPy} --whitelist "${dirRepo}/whitelist_work.txt" --blacklist "${dirRepo}/blacklist_work.txt" \
     --destination /media/bug/BG-BKP/ --backup "${@}"
 }
 
 
 # Usage: mnemo_squeeze_dups DIR [DIR...] [--dry-run] [--destination DEST]
 function mnemo_squeeze_dups() {
-  ${driverPy} --squeeze-dups --source "${@}"
+  ${mnemoPy} --squeeze-dups --source "${@}"
 }
 
 
 # Usage: mnemo_stt DIR [DIR...] [--dry-run]
 # Writes FILE.txt next to every .m4a/.aac/.amr FILE under the given dirs.
 function mnemo_stt() {
-  ${driverPy} --stt --source "${@}"
+  ${mnemoPy} --stt --source "${@}"
 }
 
 
@@ -47,7 +47,7 @@ function mnemo_crowded() {
   fi
   local n="${1}"
   shift
-  ${driverPy} --crowded "${n}" --source "${@}"
+  ${mnemoPy} --crowded "${n}" --source "${@}"
 }
 
 
@@ -60,7 +60,7 @@ function mnemo_sed_names() {
   fi
   local from="${1}" to="${2}"
   shift 2
-  ${driverPy} --sed-names --from "${from}" --to "${to}" --source "${@}"
+  ${mnemoPy} --sed-names --from "${from}" --to "${to}" --source "${@}"
 }
 
 

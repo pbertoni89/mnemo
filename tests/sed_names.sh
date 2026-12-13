@@ -20,7 +20,7 @@ function create_test_dir()
 function expect_exit()
 {
   local expected=$1; shift
-  "${driverPyPath}" "$@"
+  "${mnemoPyPath}" "$@"
   local status=$?
   if [[ ${status} -eq ${expected} ]]; then
     echo "OK: exit ${status} for: $*"
@@ -46,7 +46,7 @@ function expect_listing()
 
 rootPath="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 pushd "${rootPath}" || exit 1
-driverPyPath=./mnemo/driver.py
+mnemoPyPath=./mnemo/mnemo.py
 failures=0
 
 create_test_dir

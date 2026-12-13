@@ -28,7 +28,7 @@ def stt_cuda_lib_dirs():
 
 
 def ensure_stt_runtime(script):
-    """Re-exec `script` (driver.py) under the stt venv's python, with its CUDA libs on LD_LIBRARY_PATH.
+    """Re-exec `script` (mnemo.py) under the stt venv's python, with its CUDA libs on LD_LIBRARY_PATH.
 
     faster-whisper is the only non-stdlib dependency, so it lives in REPO/.venv (built by
     mnemo.sh's mnemo_stt_setup) rather than the system python. LD_LIBRARY_PATH is only read

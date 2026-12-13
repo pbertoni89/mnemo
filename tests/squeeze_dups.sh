@@ -17,12 +17,12 @@ function create_test_dir()
   popd || return 1
 }
 
-# Runs driver.py with the given args and reports whether its exit status matches the expected one.
+# Runs mnemo.py with the given args and reports whether its exit status matches the expected one.
 # Usage: expect_exit STATUS ARGS...   (stdin is passed through, to answer the prompts)
 function expect_exit()
 {
   local expected=$1; shift
-  "${driverPyPath}" "$@"
+  "${mnemoPyPath}" "$@"
   local status=$?
   if [[ ${status} -eq ${expected} ]]; then
     echo "OK: exit ${status} for: $*"
@@ -58,10 +58,10 @@ pushd "${rootPath}" || exit 1
 
 source ./mnemo.sh
 
-driverPyPath=./mnemo/driver.py
+mnemoPyPath=./mnemo/mnemo.py
 failures=0
 
-"${driverPyPath}" --help
+"${mnemoPyPath}" --help
 
 create_test_dir
 # These must fail on the destination checks, before the squeeze mode prompt (stdin closed: any prompt would abort)

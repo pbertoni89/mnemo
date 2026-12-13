@@ -51,12 +51,12 @@ Optionally, load the shell shortcuts:
 source ~/opt/mnemo/mnemo.sh   # add this to ~/.bashrc to always have them
 ```
 
-Then type `mnemo_` and press Tab to see them. Run instead of sourced, `mnemo.sh` passes its arguments to `mnemo/driver.py`, so `~/opt/mnemo/mnemo.sh --heavy-number 20 --source ~/Downloads` works from anywhere.
+Then type `mnemo_` and press Tab to see them. Run instead of sourced, `mnemo.sh` passes its arguments to `mnemo/mnemo.py`, so `~/opt/mnemo/mnemo.sh --heavy-number 20 --source ~/Downloads` works from anywhere.
 
 ## Usage
 
 ```text
-driver.py (--backup | --heavy-number [N] | --heavy-size SIZE | --crowded [N] | --squeeze-dups | --stt | --sed-names | --unsplit) [options]
+mnemo.py (--backup | --heavy-number [N] | --heavy-size SIZE | --crowded [N] | --squeeze-dups | --stt | --sed-names | --unsplit) [options]
 ```
 
 Pick exactly one mode.
@@ -98,7 +98,7 @@ Whenever mnemo asks a question, an answer it doesn't recognise is rejected and t
 
 ```bash
 cd ~/opt/mnemo
-./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup
+./mnemo/mnemo.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup
 ```
 
 With `mnemo.sh` loaded, `mnemo_quick_personal` does the same thing from any folder. Extra flags are passed on, e.g. `mnemo_quick_personal --dry-run`.
@@ -115,13 +115,13 @@ While it copies, rsync's output scrolls past. When it finishes, mnemo reminds yo
 ### See what would happen first
 
 ```bash
-./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --dry-run
+./mnemo/mnemo.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --dry-run
 ```
 
 ### Back up a single folder to another drive
 
 ```bash
-./mnemo/driver.py --backup --source ~/Pictures --destination /run/media/me/BIGDISK/backup
+./mnemo/mnemo.py --backup --source ~/Pictures --destination /run/media/me/BIGDISK/backup
 ```
 
 ### Make the backup an exact mirror
@@ -129,7 +129,7 @@ While it copies, rsync's output scrolls past. When it finishes, mnemo reminds yo
 This also removes from the destination the files you have deleted locally. Before copying anything, mnemo lists what would go and asks:
 
 ```text
-./mnemo/driver.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --delete
+./mnemo/mnemo.py --whitelist whitelist_personal.txt --blacklist blacklist_personal.txt --backup --delete
   /run/media/me/BIGDISK/backup/home/me/Documents/old-cv.pdf
   /run/media/me/BIGDISK/backup/home/me/Pictures/2019/
   ...
@@ -145,9 +145,9 @@ Permanently delete these 312 entries from /run/media/me/BIGDISK/backup? [y/N]:
 ### Find out why the backup is too big
 
 ```bash
-./mnemo/driver.py --whitelist whitelist_personal.txt --heavy-number 20     # the 20 largest files
-./mnemo/driver.py --whitelist whitelist_personal.txt --heavy-size 1GB      # every file over 1 GB
-./mnemo/driver.py --whitelist whitelist_personal.txt --crowded 20   # the 20 most crowded folders
+./mnemo/mnemo.py --whitelist whitelist_personal.txt --heavy-number 20     # the 20 largest files
+./mnemo/mnemo.py --whitelist whitelist_personal.txt --heavy-size 1GB      # every file over 1 GB
+./mnemo/mnemo.py --whitelist whitelist_personal.txt --crowded 20   # the 20 most crowded folders
 ```
 
 Add the culprits to `blacklist_personal.txt` and run the backup again. If the destination is too small, `--backup` also offers to open `ncdu` on your largest source.
@@ -157,8 +157,8 @@ Add the culprits to `blacklist_personal.txt` and run the backup again. If the de
 Some files are too big for where they have to go: a FAT32 stick takes at most 4 GB per file, and an upload or mail service often less. `--split CHUNK` cuts every file found by `--heavy-size` into pieces of CHUNK bytes:
 
 ```bash
-./mnemo/driver.py --heavy-size 4GB --split 2GB --source ~/Videos --destination /run/media/me/STICK --dry-run
-./mnemo/driver.py --heavy-size 4GB --split 2GB --source ~/Videos --destination /run/media/me/STICK
+./mnemo/mnemo.py --heavy-size 4GB --split 2GB --source ~/Videos --destination /run/media/me/STICK --dry-run
+./mnemo/mnemo.py --heavy-size 4GB --split 2GB --source ~/Videos --destination /run/media/me/STICK
 ```
 
 ```text
@@ -172,8 +172,8 @@ Split these 2 files into /run/media/me/STICK? [y/N]:
 Each file gets its own `splitted_<name>` folder, in the same place `--backup` would put the file, holding `<name>.7z.001`, `.002`, … To get the files back, let mnemo find every `splitted_` folder under some folders and rebuild each file next to its folder:
 
 ```bash
-./mnemo/driver.py --unsplit --source /run/media/me/STICK --dry-run
-./mnemo/driver.py --unsplit --source /run/media/me/STICK
+./mnemo/mnemo.py --unsplit --source /run/media/me/STICK --dry-run
+./mnemo/mnemo.py --unsplit --source /run/media/me/STICK
 # -> /run/media/me/STICK/home/me/Videos/2024/trip.mp4, next to splitted_trip.mp4/
 ```
 
@@ -257,7 +257,7 @@ Things to know:
 This copies everything to the destination, except the copies you didn't choose. Your source folders are left untouched.
 
 ```bash
-./mnemo/driver.py --squeeze-dups --source ~/Downloads --destination /run/media/me/BIGDISK/squeezed
+./mnemo/mnemo.py --squeeze-dups --source ~/Downloads --destination /run/media/me/BIGDISK/squeezed
 # or, with mnemo.sh loaded:
 mnemo_squeeze_dups ~/Downloads --destination /run/media/me/BIGDISK/squeezed
 ```
@@ -335,10 +335,10 @@ Then:
 ```bash
 mnemo_stt ~/Recordings ~/Phone/Voice --dry-run   # list the files that would be transcribed
 mnemo_stt ~/Recordings ~/Phone/Voice
-# or: ./mnemo/driver.py --stt --source ~/Recordings ~/Phone/Voice
+# or: ./mnemo/mnemo.py --stt --source ~/Recordings ~/Phone/Voice
 ```
 
-You can run `mnemo/driver.py` with the system Python: for `--stt`, it restarts itself inside `.venv/`. The first run downloads the Whisper model into `~/.cache/huggingface`.
+You can run `mnemo/mnemo.py` with the system Python: for `--stt`, it restarts itself inside `.venv/`. The first run downloads the Whisper model into `~/.cache/huggingface`.
 
 ```text
 Loading Whisper model: model=small, device=cuda, compute_type=int8_float32, num_workers=2, cpu_threads=4
@@ -375,7 +375,7 @@ Settings come from environment variables, for example `MNEMO_MODEL=medium MNEMO_
 ```bash
 mnemo_sed_names PB_Sogno sogno ~/Recordings/sogni --dry-run   # list what would be renamed
 mnemo_sed_names PB_Sogno sogno ~/Recordings/sogni
-# or: ./mnemo/driver.py --sed-names --source ~/Recordings/sogni --from PB_Sogno --to sogno
+# or: ./mnemo/mnemo.py --sed-names --source ~/Recordings/sogni --from PB_Sogno --to sogno
 ```
 
 With `--from PB_Sogno --to sogno`, `AbcdPB_Sogno_Kek` becomes `Abcdsogno_Kek`. mnemo first lists every rename and the totals, then asks before touching anything:

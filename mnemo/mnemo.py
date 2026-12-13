@@ -7,9 +7,13 @@ import argparse
 import os
 import sys
 
-# Run as a script, Python puts mnemo/ on sys.path, not the repo root. Replace it with the repo root,
-# so the package imports below work and mnemo/*.py can't shadow other top-level modules.
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Run as a script, Python puts this file's dir (mnemo/) on sys.path. There, `import mnemo` would find this
+# very file, named mnemo.py, instead of the package, and mnemo/*.py could shadow other top-level modules.
+# So drop that dir wherever it is (it isn't added at all with python -P / PYTHONSAFEPATH; '' means the cwd)
+# and put the repo root first, where `mnemo` is the package.
+_SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+sys.path[:] = [p for p in sys.path if os.path.realpath(p or os.curdir) != _SCRIPT_DIR]
+sys.path.insert(0, os.path.dirname(_SCRIPT_DIR))
 from mnemo import logger, parse_size  # noqa: E402
 from mnemo.backup import backup  # noqa: E402
 from mnemo.crowded import find_crowded  # noqa: E402

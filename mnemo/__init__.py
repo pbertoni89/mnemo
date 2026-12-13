@@ -1,7 +1,7 @@
 """Shared plumbing for mnemo: repo paths, the tee logger, and small generic helpers.
 
 Each mode has its own module (backup, heavy, crowded, squeeze_dups, stt), all importing from here;
-driver.py is the command line.
+mnemo.py is the command line.
 """
 import os
 import re

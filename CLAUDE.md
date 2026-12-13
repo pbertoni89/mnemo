@@ -4,13 +4,13 @@ This file guides Claude Code (claude.ai/code) when working in this repository.
 
 ## What this is
 
-`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/driver.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional), plus `7z` for `--split` and `--unsplit`. The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, `tests/split.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
+`mnemo` is a personal backup tool: a Python 3 CLI (`mnemo/mnemo.py`) that wraps `rsync` to copy a set of source directories onto an external drive in increments. It has no dependencies beyond the standard library and the system tools `rsync`, `du`, `find`, `tail` (for `--no-progress-bar`) and `ncdu` (optional), plus `7z` for `--split` and `--unsplit`. The one exception is `--stt`, which needs faster-whisper from the uv venv in `.venv/` (see below). There is no build step or linter config. The tests are bash scripts that work on throwaway dirs in `/tmp` and exit non-zero on failure: `tests/squeeze_dups.sh`, `tests/sed_names.sh`, `tests/split.sh`, and `tests/other_modes.sh` (`--backup` including the trailing-`/` blacklist size check, `--heavy-number`, `--heavy-size`, `--delete`'s listing, `--crowded`, `--stt --dry-run` and source handling; `--backup` runs with `--no-cache` so `.cache/cache.json` is untouched). Each run leaves `logs/` files to delete.
 
 The code is the `mnemo/` package, one module per mode, plus a small command line:
 
 | File | Contents |
 |---|---|
-| `mnemo/driver.py` | The executable: argparse, source/whitelist resolution, and dispatch to the modes (`main()`). |
+| `mnemo/mnemo.py` | The executable: argparse, source/whitelist resolution, and dispatch to the modes (`main()`). |
 | `mnemo/backup.py` | `--backup`: `backup()`. |
 | `mnemo/heavy.py` | `--heavy-number`: `find_heavy()` (`du` disk usage, via a shell pipeline). `--heavy-size`: `find_bigger_than()`, an `os.walk` listing regular files whose apparent size (`st_size`) is strictly bigger than the threshold, largest first; symlinks are neither followed nor listed. |
 | `mnemo/crowded.py` | `--crowded`: `find_crowded()`, a single `os.scandir` walk (`count_files_per_dir()`) that counts the regular files directly in each dir, like `find -maxdepth 1 -type f` (symlinks neither counted nor followed). On a terminal it shows a `N dirs scanned...` line on stderr, refreshed every second and kept out of the log. |
@@ -24,13 +24,13 @@ The code is the `mnemo/` package, one module per mode, plus a small command line
 - the repo paths (`DATA_DIR`, `LOGS_DIR`, `CACHE_DIR`, `DATE_SUFFIX`) and the tee `logger`;
 - the prompt helpers (`ask`, `ask_yes_no`, `ask_number`);
 - the destination helpers used by more than one mode (`check_destination_outside_sources`, `prepare_destination`, `remind_unmount`);
-- generic helpers (`get_env`, `parse_bool`, `format_elapsed`, `get_mountpoint`, `is_within`, `get_directory_size`, `du_bytes`, `human_size`, `md5_file`) and `parse_size()`, which reads `--heavy-size` values: a number (decimals allowed) with an optional unit B/K/KB/KiB/M/…/T, case-insensitive, always powers of 1024, no unit meaning bytes. `driver.py` wraps it as the argparse type `size_arg()`.
+- generic helpers (`get_env`, `parse_bool`, `format_elapsed`, `get_mountpoint`, `is_within`, `get_directory_size`, `du_bytes`, `human_size`, `md5_file`) and `parse_size()`, which reads `--heavy-size` values: a number (decimals allowed) with an optional unit B/K/KB/KiB/M/…/T, case-insensitive, always powers of 1024, no unit meaning bytes. `mnemo.py` wraps it as the argparse type `size_arg()`.
 
-Mode modules import from the package with absolute imports (`from mnemo import …`). `driver.py` runs as a script, so Python puts `mnemo/` first on `sys.path`. `driver.py` replaces that entry with the repo root, which makes `import mnemo` work and stops `mnemo/*.py` from shadowing other top-level modules.
+Mode modules import from the package with absolute imports (`from mnemo import …`). `mnemo.py` runs as a script, so Python puts `mnemo/` first on `sys.path`. There, `import mnemo` would find the script itself (it shares the package's name) and fail with a circular import, and `mnemo/*.py` could shadow other top-level modules. So, before any `from mnemo import`, `mnemo.py` drops its own dir from `sys.path` wherever it is (also a `''`/cwd entry pointing there; with `python -P` it isn't added at all) and inserts the repo root first. Keep that block first in the file. The script is also importable as `mnemo.mnemo`, which nothing uses.
 
-New code goes in the module of its mode. Helpers used by more than one mode go in `__init__.py`. A new mode gets a new module and a dispatch branch in `driver.py`.
+New code goes in the module of its mode. Helpers used by more than one mode go in `__init__.py`. A new mode gets a new module and a dispatch branch in `mnemo.py`.
 
-`stt.py` must only import faster-whisper, ctranslate2 and numpy inside functions: `driver.py` imports every mode module at start-up under the system Python, where those packages don't exist. `ensure_stt_runtime(script)` takes `driver.py`'s path from `main()`, because it re-execs the command-line script, not `stt.py`.
+`stt.py` must only import faster-whisper, ctranslate2 and numpy inside functions: `mnemo.py` imports every mode module at start-up under the system Python, where those packages don't exist. `ensure_stt_runtime(script)` takes `mnemo.py`'s path from `main()`, because it re-execs the command-line script, not `stt.py`.
 
 `README.md` is the user-facing documentation. Keep it in sync when you change flags, prompts or behaviour.
 
@@ -39,31 +39,31 @@ New code goes in the module of its mode. Helpers used by more than one mode go i
 ```bash
 # Typical invocation. mnemo.sh's mnemo_quick_personal runs it from any cwd (it takes the lists from the
 # repo dir); by hand, run it from the repo root, because these list paths are relative
-./mnemo/driver.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup
+./mnemo/mnemo.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup
 
 # Always try changes with a dry run first
-./mnemo/driver.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup --dry-run
+./mnemo/mnemo.py --whitelist ./whitelist_personal.txt --blacklist ./blacklist_personal.txt --backup --dry-run
 
 # Analysis modes
-./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-number 20     # heaviest files per source
-./mnemo/driver.py --whitelist ./whitelist_personal.txt --heavy-size 1GB      # files over 1 GiB per source
-./mnemo/driver.py --source DIR --heavy-size 4GB --split 2GB --destination DEST [--dry-run]   # 7z volumes of the big files
-./mnemo/driver.py --unsplit --source DIR [--dry-run]   # rebuild <name> next to every splitted_<name> under DIR
-./mnemo/driver.py --whitelist ./whitelist_personal.txt --crowded 20   # dirs with the most files per source
+./mnemo/mnemo.py --whitelist ./whitelist_personal.txt --heavy-number 20     # heaviest files per source
+./mnemo/mnemo.py --whitelist ./whitelist_personal.txt --heavy-size 1GB      # files over 1 GiB per source
+./mnemo/mnemo.py --source DIR --heavy-size 4GB --split 2GB --destination DEST [--dry-run]   # 7z volumes of the big files
+./mnemo/mnemo.py --unsplit --source DIR [--dry-run]   # rebuild <name> next to every splitted_<name> under DIR
+./mnemo/mnemo.py --whitelist ./whitelist_personal.txt --crowded 20   # dirs with the most files per source
 
 # Copy keeping one copy of each set of duplicates (mnemo.sh: mnemo_squeeze_dups DIR [DIR...])
-./mnemo/driver.py --squeeze-dups --source DIR [DIR...] [--squeeze-mode discard|merge] [--dry-run]
+./mnemo/mnemo.py --squeeze-dups --source DIR [DIR...] [--squeeze-mode discard|merge] [--dry-run]
 
 # Replace literal text in every file/dir name under the sources (mnemo.sh: mnemo_sed_names FROM TO DIR [DIR...])
-./mnemo/driver.py --sed-names --source DIR [DIR...] --from OLD --to NEW [--dry-run]
+./mnemo/mnemo.py --sed-names --source DIR [DIR...] --from OLD --to NEW [--dry-run]
 
 # Transcribe audio to sibling .txt files (mnemo.sh: mnemo_stt DIR [DIR...]; env built by mnemo_stt_setup [force])
-./mnemo/driver.py --stt --source DIR [DIR...] [--dry-run]
+./mnemo/mnemo.py --stt --source DIR [DIR...] [--dry-run]
 ```
 
-The modes `--backup`, `--heavy-number`, `--heavy-size`, `--crowded`, `--squeeze-dups`, `--stt`, `--sed-names` and `--unsplit` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `driver.py` makes them absolute and checks they exist.
+The modes `--backup`, `--heavy-number`, `--heavy-size`, `--crowded`, `--squeeze-dups`, `--stt`, `--sed-names` and `--unsplit` are mutually exclusive, and exactly one is required. Sources come from `--source` and/or `--whitelist`; `main()` in `mnemo.py` makes them absolute and checks they exist.
 
-`mnemo.sh` is meant to be `source`d: it defines the `mnemo_*` functions, and prints a hint about them only in interactive shells (output from `~/.bashrc` breaks scp/rsync over ssh). Executed instead, it `exec`s `driver.py` with its arguments before defining anything, so `./mnemo.sh --heavy-number 20 …` is the same as `./mnemo/driver.py --heavy-number 20 …`. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
+`mnemo.sh` is meant to be `source`d: it defines the `mnemo_*` functions, and prints a hint about them only in interactive shells (output from `~/.bashrc` breaks scp/rsync over ssh). Executed instead, it `exec`s `mnemo.py` with its arguments before defining anything, so `./mnemo.sh --heavy-number 20 …` is the same as `./mnemo/mnemo.py --heavy-number 20 …`. `mnemo_old_stuff_ignore_yet_keep_me` is a legacy full-system `tar` backup that the user wants kept; don't delete or "clean up" it.
 
 ## Layout and local state
 
@@ -103,7 +103,7 @@ The steps run in this order, and each one matters:
 
 ## How `squeeze_dups()` works
 
-There are two modes. 1 (`SQUEEZE_MOVE`, `--squeeze-mode discard`) moves the discarded copies out of the sources into the destination. 2 (`SQUEEZE_MERGE`, `--squeeze-mode merge`) copies a squeezed tree to the destination. `SQUEEZE_MODE_NAMES` maps the flag values to them; `driver.py` rejects `--squeeze-mode` without `--squeeze-dups`. Without the flag, `ask_squeeze_mode()` asks, in dry-run too, but only after the nested-source and overlap checks, so a bad destination fails without prompting. Both modes share `find_duplicate_groups()` and `choose_from_groups()`, which shows each group and returns `(picks, skipped, sticky, quit_requested)`, with picks as `[(digest, paths, kept)]`.
+There are two modes. 1 (`SQUEEZE_MOVE`, `--squeeze-mode discard`) moves the discarded copies out of the sources into the destination. 2 (`SQUEEZE_MERGE`, `--squeeze-mode merge`) copies a squeezed tree to the destination. `SQUEEZE_MODE_NAMES` maps the flag values to them; `mnemo.py` rejects `--squeeze-mode` without `--squeeze-dups`. Without the flag, `ask_squeeze_mode()` asks, in dry-run too, but only after the nested-source and overlap checks, so a bad destination fails without prompting. Both modes share `find_duplicate_groups()` and `choose_from_groups()`, which shows each group and returns `(picks, skipped, sticky, quit_requested)`, with picks as `[(digest, paths, kept)]`.
 
 ### Mode 1: `move_dups()`
 
@@ -131,7 +131,7 @@ On `q`, only the choices made so far in the current source are copied, without i
 
 ## How `sed_names()` works
 
-`--sed-names` never touches the destination. `--from`/`--to` are validated in `driver.py` by `check_sed_names_args()`: both required, both matching `SED_NAMES_ALLOWED` (`[A-Za-z0-9._-]+`, so no `/`, no empty string, nothing a shell or regex would interpret), and different. `--from`/`--to` without `--sed-names` is an argparse error. The replacement is `str.replace`: literal, case-sensitive, every occurrence in a name.
+`--sed-names` never touches the destination. `--from`/`--to` are validated in `mnemo.py` by `check_sed_names_args()`: both required, both matching `SED_NAMES_ALLOWED` (`[A-Za-z0-9._-]+`, so no `/`, no empty string, nothing a shell or regex would interpret), and different. `--from`/`--to` without `--sed-names` is an argparse error. The replacement is `str.replace`: literal, case-sensitive, every occurrence in a name.
 
 1. It halts if one source lies inside another, since its entries would be planned twice.
 2. `plan_renames()` walks each source with `os.walk(topdown=False)` and returns `[(parent, name, new_name, kind)]` (`kind` is `dir`, `file` or `link`), deepest first. Children are renamed while their parent still has its old name, so every planned path stays valid. Source roots are never renamed. Symlinks, including those to directories, are renamed as links and never followed.
@@ -161,7 +161,7 @@ A mode of its own (in the group), which ignores `--destination`. The user chose 
 
 `--stt` never touches the destination. It writes `FILE.txt` (the full name plus `.txt`) next to every `.m4a`/`.aac`/`.amr` file under each source, matching the extension case-insensitively. Files whose `.txt` exists are skipped, which makes runs resumable.
 
-1. `main()` calls `ensure_stt_runtime(script)` with its own path right after parsing, before anything is logged, unless it's a dry run. That re-execs `driver.py` with `.venv/bin/python` and `LD_LIBRARY_PATH` set to the venv's `site-packages/nvidia/*/lib` dirs, since the loader only reads that variable at process start. `MNEMO_STT_REEXEC=1` prevents a loop. The parent's log file, still empty, is deleted first, so each run leaves a single log. A dry run doesn't need the venv: it only lists files.
+1. `main()` calls `ensure_stt_runtime(script)` with its own path right after parsing, before anything is logged, unless it's a dry run. That re-execs `mnemo.py` with `.venv/bin/python` and `LD_LIBRARY_PATH` set to the venv's `site-packages/nvidia/*/lib` dirs, since the loader only reads that variable at process start. `MNEMO_STT_REEXEC=1` prevents a loop. The parent's log file, still empty, is deleted first, so each run leaves a single log. A dry run doesn't need the venv: it only lists files.
 2. All `MNEMO_*` settings are read through `get_env()` before the model loads, so a bad value fails fast. The defaults are documented in the README.
 3. `load_whisper_model()` resolves `MNEMO_DEVICE=auto` with `ctranslate2.get_cuda_device_count()`. If the requested compute type isn't in `get_supported_compute_types(device)`, it takes the first supported one from `STT_COMPUTE_FALLBACK`. On the user's Pascal GPU, `float16` isn't supported, so this gives `int8_float32`. Missing CUDA libraries only show up at inference time, so the GPU model transcribes one second of silence as a warm-up. Any exception there rebuilds the model on CPU.
 4. One `WhisperModel` with `num_workers=N` is shared by a `ThreadPoolExecutor` of N threads, which is faster-whisper's supported way of running transcriptions concurrently. Each transcript goes to a hidden `.FILE.txt.*.part` temp file in the same directory and is `os.replace`d into place. On Ctrl-C the pending futures are cancelled, the in-flight temp files removed, and the process ends with `os._exit(1)`, because the worker threads are stuck in native code.
